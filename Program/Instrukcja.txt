@@ -1,0 +1,56 @@
+PULPIT PLUS 2.1  |  WINDOWS x64
+
+Autostart możesz włączyć dla bieżącego konta. Po zalogowaniu
+aplikacja czeka na pulpit Windows i przypina panel. Opcje → Autostart Windows
+pozwala wyłączyć lub ponownie włączyć skrót. Przy instalacji z ZIP najpierw
+rozpakuj program do stałego folderu. Wersja ZIP wymaga .NET Desktop Runtime 8 x64.
+Instalator dla Windows x64 zawiera środowisko .NET i działa bez Internetu.
+Instaluje program dla bieżącego użytkownika. Aby usunąć program, otwórz
+Ustawienia Windows → Aplikacje → Zainstalowane aplikacje → Pulpit Plus.
+Odinstalowanie pozostawia zapisane grupy i kopie układu.
+
+ZEGAR
+W prawym dolnym rogu każdego panelu widać lokalną godzinę w formacie 24-godzinnym,
+dzień tygodnia i datę po polsku. Zegar korzysta z czasu systemowego Windows.
+
+WIDOK
+Ręczny start otwiera okno. Przypnij do pulpitu umieszcza panel na głównym
+ekranie. Wróć do okna przywraca zwykły pulpit. Menu ikony obok zegara
+umożliwia powrót lub zamknięcie. Zamknięcie nie wyłącza autostartu.
+Strzałki skrótów znikają tylko w panelu. Program nie przenosi plików.
+Tapeta pochodzi z ustawień Windows. Opcje → Krycie grup zmienia widoczność tła.
+F5 odświeża. Esc czyści wybór i wyszukiwanie przy aktywnym panelu.
+
+GRUPY I IKONY
+• Dwa kliknięcia otwierają element. Prawy przycisk pokazuje też informacje
+  o pliku i cel zwykłego skrótu .lnk.
+• Przeciągnij ikonę na inną ikonę, by utworzyć grupę. Przeciągnij na nagłówek
+  lub wolne miejsce własnej grupy, by dodać do niej element.
+• Ctrl z kliknięciem zaznacza kolejne ikony, Shift z kliknięciem wybiera zakres.
+  Następnie kliknij Nowa grupa lub prawym przyciskiem jedną z wybranych ikon.
+• Przycisk − zwija grupę, + rozwija. Wyszukiwanie chwilowo rozwija wyniki.
+• Menu ••• pozwala przypiąć grupę, zmienić kolejność lub wybrać monitor.
+  Przeciągnij nazwę grupy na nagłówek innej grupy, aby umieścić ją przed nią.
+  Grupa przejmie przypięcie i monitor grupy docelowej.
+• Menu ••• własnej grupy pozwala zmienić nazwę i usunąć grupę. Pliki zostają.
+• Opcje → Reguły sortowania pozwala przypisać fragment nazwy lub rozszerzenie
+  (np. .pdf) do grupy. Pierwsza pasująca reguła wygrywa. Ręczne przypisanie
+  ma pierwszeństwo. Przywróć kategorię automatyczną usuwa ręczne przypisanie.
+• Opcje → Sprawdź skróty sprawdza lokalne cele .lnk bez otwierania i usuwania.
+  Niedostępny dysk lub cel specjalny może wymagać ręcznego sprawdzenia.
+• Nazwy obserwowane są podczas pracy programu. Po zmianie nazwy poza programem
+  sprawdź Opcje → Nieobecne ikony. Plik o tej samej ścieżce może przejąć grupę.
+
+DWA MONITORY
+W menu ••• grupy wybierz Na drugi monitor. Włącza to drugi panel po przypięciu.
+W oknie i na jednym monitorze widoczne są wszystkie grupy. Opcje → Drugi monitor
+pozwala wyłączyć podział bez kasowania przypisań. Domyślnie drugi ekran jest wolny.
+
+KOPIE I USTAWIENIA
+Cofnij obejmuje 50 ostatnich zmian układu w sesji. Zapis znajduje się w
+%LOCALAPPDATA%\Pulpit Plus\uklad.json. Od drugiego zapisu powstaje kopia .bak
+oraz rotacyjne kopie poprzedniego stanu (30 miejsc). Opcje → Przywróć układ
+z kopii pokazuje listę dostępnych wersji. Program próbuje odzyskać uszkodzony
+układ z kopii. Autostart jest niezależny od układu.
+Przed przeniesieniem lub usunięciem programu wyłącz autostart, zamknij program
+i w razie potrzeby usuń jego skrót z menu Start (shell:Programs).

@@ -1,0 +1,55 @@
+using System;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Forms=System.Windows.Forms;
+class Shell {
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct Info {
+        public IntPtr Icon; public int index; public uint flags;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=260)] public string name;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=80)] public string type;
+    }
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string path,uint attrs,out Info info,uint size,uint flags);
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+    public static ImageSource Icon(string p) {
+        SHGetFileInfo(p,0,out var info,(uint)Marshal.SizeOf<Info>(),0x100);
+        if(info.Icon==IntPtr.Zero) return null;
+        try {
+            var b=Imaging.CreateBitmapSourceFromHIcon(info.Icon,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
+            b.Freeze(); return b;
+        } finally {DestroyIcon(info.Icon);}
+    }
+    delegate bool Callback(IntPtr window,IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback,IntPtr data);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string cls,string title);
+    [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr parent,ref System.Drawing.Point p);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int w,int h,uint flags);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    static IntPtr Desktop() {
+        IntPtr parent=IntPtr.Zero;
+        EnumWindows((w,d)=> {
+            parent=FindWindowEx(w,IntPtr.Zero,"SHELLDLL_DefView",null);
+            return parent==IntPtr.Zero;
+        },IntPtr.Zero);
+        return parent;
+    }
+    public static bool Ready()=>Desktop()!=IntPtr.Zero;
+    public static HwndSource Attach(Forms.Screen screen) {
+        var parent=Desktop();
+        if(parent==IntPtr.Zero) throw new Exception("Nie znaleziono pulpitu Eksploratora Windows.");
+        var r=screen.WorkingArea;
+        var pt=r.Location;
+        ScreenToClient(parent,ref pt);
+        var param=new HwndSourceParameters("Pulpit Plus",r.Width,r.Height) {
+            ParentWindow=parent, WindowStyle=0x50000000|0x06000000,PositionX=pt.X,PositionY=pt.Y
+        };
+        var h=new HwndSource(param);
+        if(!SetWindowPos(h.Handle,IntPtr.Zero,pt.X,pt.Y,r.Width,r.Height,0x50)||!IsWindowVisible(h.Handle)) {
+            h.Dispose();throw new Exception("Nie można przypiąć panelu do pulpitu.");
+        }
+        return h;
+    }
+}

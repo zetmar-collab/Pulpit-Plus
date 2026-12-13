@@ -1,0 +1,397 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using System.Windows.Media.Imaging;
+using Forms=System.Windows.Forms;
+using static System.Windows.HorizontalAlignment;
+
+partial class Board : Window {
+    static string data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Pulpit Plus","uklad.json");
+    static readonly string[] roots={Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)};
+    static Layout model=new();
+    static List<Entry> items=new();
+    Dictionary<string,ImageSource> icons=new();
+    static List<string> history=new();
+    DockPanel root=new();
+    Grid columns=new();
+    ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+    TextBox search=new();
+    TextBlock stats=Label("",13,"#AEC1D8");
+    Button mode,undo;
+    HwndSource host;
+    Forms.NotifyIcon tray;
+    DispatcherTimer poll=new(){Interval=TimeSpan.FromSeconds(5)};
+    string filter="";
+    static Dictionary<string,Brush> palette=new();
+    static Brush B(string hex) {
+        if(palette.TryGetValue(hex,out var brush))return brush;
+        brush=(Brush)new BrushConverter().ConvertFromString(hex);brush.Freeze();
+        return palette[hex]=brush;
+    }
+    const string mint="#68E3C0",white="#F1F6FF",muted="#A8BBD2";
+    static TextBlock Label(string s,double size=14,string color=white,bool bold=false) => new(){
+        Text=s,FontSize=size,Foreground=B(color),FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
+        VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis
+    };
+    static Button Btn(string s,Action click,bool primary=false) {
+        var b=new Button{Content=s,Foreground=B(primary?"#092B2A":white),Background=B(primary?mint:"#263951"),
+            Padding=new Thickness(14,9,14,9),Margin=new Thickness(4,0,4,0),FontSize=14,FontWeight=FontWeights.SemiBold,Cursor=Cursors.Hand};
+        var border=new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty,new CornerRadius(9));
+        border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));
+        border.SetValue(Border.PaddingProperty,new TemplateBindingExtension(Control.PaddingProperty));
+        var cp=new FrameworkElementFactory(typeof(ContentPresenter));
+        cp.SetValue(HorizontalAlignmentProperty,Center);
+        cp.SetValue(VerticalAlignmentProperty,VerticalAlignment.Center);
+        border.AppendChild(cp);
+        b.Template=new ControlTemplate(typeof(Button)){VisualTree=border};
+        b.MouseEnter+=(_,_)=>b.Opacity=.78;
+        b.MouseLeave+=(_,_)=>b.Opacity=1;
+        b.Click+=(_,_)=>click();
+        return b;
+    }
+    static void Add(DockPanel p,UIElement el,Dock dock) { DockPanel.SetDock(el,dock);p.Children.Add(el); }
+    static void Error(Exception ex)=>MessageBox.Show(ex.Message,"Pulpit Plus",MessageBoxButton.OK,MessageBoxImage.Warning);
+    readonly Wallpaper wallpaper=new();
+    string screenName;
+    void PaintWallpaper(){
+        var brush=wallpaper.Paint(root,host!=null,target??Forms.Screen.PrimaryScreen);
+        root.Background=brush??B("#0C1626");
+    }
+    void SyncWallpaper(bool force=false){
+        var screen=target??(!IsVisible?Forms.Screen.PrimaryScreen:Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle));
+        screenName=screen.DeviceName;
+        if(wallpaper.Update(screen,force)||force)PaintWallpaper();
+    }
+    bool testing,reading,closing;
+    readonly List<FileSystemWatcher> watchers=new();
+    void WatchFolders(){
+        foreach(var folder in roots.Distinct(StringComparer.OrdinalIgnoreCase)){
+            try{
+                if(!Directory.Exists(folder))continue;
+                var watcher=new FileSystemWatcher(folder){NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName};
+                watcher.Renamed+=(_,e)=>Dispatcher.BeginInvoke(()=>{
+                    if(closing)return;
+                    if(model.Links.TryGetValue(e.OldFullPath,out var group))
+                        Change(m=>{m.Links.Remove(e.OldFullPath);m.Links[e.FullPath]=group;});
+                    Refresh(false);
+                });
+                watcher.EnableRaisingEvents=true;watchers.Add(watcher);
+            }catch(Exception e){Debug.WriteLine(e);}
+        }
+    }
+    public Board(bool test,Board parent=null) {
+        testing=test&&parent==null;primary=parent;
+        Title="Pulpit Plus";Width=1340;Height=860;MinWidth=990;MinHeight=540;
+        WindowStartupLocation=WindowStartupLocation.CenterScreen;Background=B("#0C1626");
+        WindowState=test?WindowState.Normal:WindowState.Maximized;
+        if(!test&&!secondary){model=Layout.Load(data,out var note);if(note!=null)Loaded+=(_,_)=>MessageBox.Show(note,Title);}
+        root.Background=new LinearGradientBrush(Color.FromRgb(14,30,48),Color.FromRgb(9,16,30),60);
+        TextOptions.SetTextFormattingMode(root,TextFormattingMode.Display);
+        root.LastChildFill=true;
+        var top=new DockPanel{Margin=new Thickness(24,18,24,12)};
+        var brand=Label("▦  Pulpit Plus",24,mint,true);brand.Margin=new Thickness(0,0,24,0);
+        Add(top,brand,Dock.Left);
+        mode=Btn("Przypnij do pulpitu",Toggle);
+        Add(top,mode,Dock.Right);
+        Button settings=null;settings=Btn("Opcje",()=>Options(settings));Add(top,settings,Dock.Right);
+        Add(top,Btn("＋  Nowa grupa",()=>NewGroup(),true),Dock.Right);
+        undo=Btn("Cofnij",Undo);Add(top,undo,Dock.Right);
+        Add(top,Btn("Odśwież",()=>{icons.Clear();Refresh(true);}),Dock.Right);
+        var box=new Grid();
+        var hint=Label("Szukaj ikon lub grup…",14,muted);
+        search.Background=Brushes.Transparent;search.Foreground=Brushes.White;search.CaretBrush=Brushes.White;
+        search.BorderThickness=new Thickness(0);search.FontSize=15;search.VerticalContentAlignment=VerticalAlignment.Center;
+        box.Children.Add(hint);box.Children.Add(search);
+        var debounce=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(130)};
+        debounce.Tick+=(_,_)=>{debounce.Stop();if(!closing)Draw();};
+        search.TextChanged+=(_,_)=>{
+            filter=search.Text.Trim();hint.Visibility=filter==""?Visibility.Visible:Visibility.Hidden;scroll.ScrollToTop();
+            debounce.Stop();if(filter==""||testing)Draw();else debounce.Start();
+        };
+        top.Children.Add(new Border{Background=B("#203248"),CornerRadius=new CornerRadius(10),Padding=new Thickness(14,4,14,4),Child=box,MaxWidth=440,HorizontalAlignment=System.Windows.HorizontalAlignment.Left,Width=185});
+        Add(root,new Border{Background=B("#CE0C192B"),Child=top,Margin=new Thickness(0,0,0,7)},Dock.Top);
+        var bottom=new DockPanel{Margin=new Thickness(26,6,26,8)};
+        Add(bottom,MakeClock(),Dock.Right);
+        Add(bottom,stats,Dock.Left);
+        var explorer=Btn("Otwórz folder pulpitu",()=>{try{Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"shell:Desktop");}catch(Exception e){Error(e);}});
+        explorer.VerticalAlignment=VerticalAlignment.Center;explorer.Padding=new Thickness(10,9,10,9);explorer.Margin=new Thickness(14,0,14,0);
+        Add(bottom,explorer,Dock.Left);
+        var tip=Label("Ctrl lub Shift zaznacza kilka ikon.   •   Esc czyści wybór.",13,muted);
+        tip.HorizontalAlignment=System.Windows.HorizontalAlignment.Left;bottom.Children.Add(tip);Add(root,new Border{Background=B("#DE0C192B"),Child=bottom,Margin=new Thickness(0,7,0,0)},Dock.Bottom);
+        scroll.Margin=new Thickness(16,0,12,0);scroll.Content=columns;root.Children.Add(scroll);
+        Content=root;
+        root.SizeChanged+=(_,_)=>PaintWallpaper();
+        LocationChanged+=(_,_)=>{if(IsVisible&&host==null&&Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).DeviceName!=screenName)SyncWallpaper();};
+        scroll.SizeChanged+=(_,_)=>Draw();
+        root.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){selected.Clear();search.Clear();Draw();other?.Draw();primary?.Draw();}if(e.Key==Key.F5)Refresh(true);};
+        Closed+=(_,_)=>{closing=true;foreach(var watcher in watchers)watcher.Dispose();poll.Stop();StopSecond();tray?.Dispose();host?.Dispose();};
+        if(!secondary)Refresh(true);
+        poll.Tick+=(_,_)=>Tick();
+        if(!test){WatchFolders();poll.Start();}
+    }
+    async void Refresh(bool force) {
+        try {
+            if(secondary){primary.Refresh(force);return;}
+            SyncWallpaper(force);other?.SyncWallpaper(force);if(force){ClearImages();other?.ClearImages();}
+            if(reading)return;
+            reading=true;
+            List<Entry> next;
+            var oldWarning=Layout.Warning;
+            try{next=testing?new List<Entry>():await System.Threading.Tasks.Task.Run(()=>Layout.Read(roots));}
+            finally{reading=false;}
+            if(closing)return;
+            force|=oldWarning!=Layout.Warning;
+            if(force||!items.SequenceEqual(next)){
+                foreach(var e in items.Except(next)){icons.Remove(e.Path);tiles.Remove(e);other?.icons.Remove(e.Path);other?.tiles.Remove(e);selected.Remove(e.Path);}
+                items=next;Draw();other?.Draw();
+            }
+        }catch(Exception e){if(force)Error(e);}
+    }
+    void Change(Action<Layout> edit) {
+        try {
+            var next=Layout.Parse(model.Json());edit(next);if(next.Json()!=model.Json())Apply(next);
+        }catch(Exception e){Error(e);}
+    }
+    void Apply(Layout next){
+        try{
+            next.Save(data);history.Add(model.Json());if(history.Count>50)history.RemoveAt(0);
+            model=next;Changed();
+        }catch(Exception e){Error(e);}
+    }
+    void Changed(){
+        selected.Clear();search.Clear();SyncScreens();
+    }
+    void Undo() {
+        if(history.Count==0)return;
+        try{var prev=Layout.Parse(history[^1]);prev.Save(data);history.RemoveAt(history.Count-1);model=prev;Changed();}catch(Exception e){Error(e);}
+    }
+    string Ask(string title,string initial) {
+        var w=new Window{Title=title,Width=430,Height=205,ResizeMode=ResizeMode.NoResize,Background=B("#122138"),Topmost=true,
+            WindowStartupLocation=host==null?WindowStartupLocation.CenterOwner:WindowStartupLocation.CenterScreen};
+        if(host==null)w.Owner=this;
+        var stack=new StackPanel{Margin=new Thickness(22)};
+        stack.Children.Add(Label(title,18,white,true));
+        var input=new TextBox{Text=initial,MaxLength=45,FontSize=16,Padding=new Thickness(6),Margin=new Thickness(0,12,0,14)};
+        stack.Children.Add(input);
+        var row=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=Right};
+        var cancel=Btn("Anuluj",()=>w.DialogResult=false);cancel.IsCancel=true;row.Children.Add(cancel);
+        var ok=Btn("Zapisz",()=>w.DialogResult=true,true);ok.IsDefault=true;row.Children.Add(ok);
+        stack.Children.Add(row);w.Content=stack;w.Loaded+=(_,_)=>{input.Focus();input.SelectAll();};
+        return w.ShowDialog()==true?input.Text.Trim():null;
+    }
+    string testName;
+    void Pair(Entry x,Entry y) => NewGroup(Chosen(x).Append(y).Distinct().ToArray());
+    void NewGroup(params Entry[] entries) {
+        var n=testName??Ask("Nazwa nowej grupy","");if(n==null)return;
+        Change(m=>{m.Create(n,entries.Length==0?Chosen():entries);m.Order.Insert(0,n);if(secondary)m.Second.Add(n);});scroll.ScrollToTop();
+    }
+    void Rename(string g) {
+        var n=Ask("Zmień nazwę grupy",g);if(n==null||n==g)return;
+        Change(m=>m.Rename(g,n));
+    }
+    void Delete(string g) {
+        if(MessageBox.Show("Usunąć grupę „"+g+"”?\nIkony wrócą do automatycznych kategorii. Pliki pozostaną na miejscu.",Title,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No,MessageBoxOptions.DefaultDesktopOnly)==MessageBoxResult.Yes)Change(m=>m.Delete(g));
+    }
+    static void Option(ItemsControl menu,string title,Action click) {
+        var option=new MenuItem{Header=title};option.Click+=(_,_)=>click();menu.Items.Add(option);
+    }
+    void Open(Entry item) {
+        try{Process.Start(new ProcessStartInfo(item.Path){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(item.Path)});}
+        catch(Exception ex){Error(ex);}
+    }
+    static HashSet<string> selected=new(StringComparer.OrdinalIgnoreCase);
+    Entry[] Chosen(Entry one=null)=>one!=null&&!selected.Contains(one.Path)?new[]{one}:items.Where(e=>selected.Contains(e.Path)).ToArray();
+    void MoveIcons(Entry e,string g)=>Change(m=>{foreach(var x in Chosen(e))m.Links[x.Path]=g;m.Folded.Remove(g);});
+    List<Entry> displayed=new();
+    Entry anchor;
+    void DropOn(Border b,Action<Entry> action,Entry skip=null) {
+        b.AllowDrop=true;
+        var original=b.Background;
+        b.DragOver+=(_,e)=>{
+            var x=e.Data.GetData(typeof(Entry)) as Entry;
+            e.Effects=x==null||x==skip?DragDropEffects.None:DragDropEffects.Move;
+            if(e.Effects!=DragDropEffects.None)b.Background=B("#305466");e.Handled=true;
+        };
+        b.DragLeave+=(_,_)=>b.Background=original;
+        b.Drop+=(_,e)=>{
+            b.Background=original;e.Handled=true;
+            if(e.Data.GetData(typeof(Entry)) is Entry x && x!=skip && items.Contains(x))Dispatcher.BeginInvoke(()=>action(x));
+        };
+    }
+    Dictionary<Entry,Border> tiles=new();
+    void ClearImages(){tiles.Clear();icons.Clear();}
+    Border Tile(Entry entry,double width) {
+        if(tiles.TryGetValue(entry,out var cached)){
+            if(cached.Parent is WrapPanel parent)parent.Children.Remove(cached);
+            cached.Width=width;cached.BorderBrush=selected.Contains(entry.Path)?B(mint):Brushes.Transparent;
+            displayed.Add(entry);return cached;
+        }
+        displayed.Add(entry);
+        var stack=new StackPanel();
+        if(!icons.TryGetValue(entry.Path,out var img))icons[entry.Path]=img=Shell.Icon(entry.Path);
+        if(img!=null)stack.Children.Add(new Image{Source=img,Width=34,Height=34,Margin=new Thickness(0,0,0,5)});
+        else stack.Children.Add(Label("◈",26,mint));
+        var name=Label(entry.Name,12.5);
+        name.TextAlignment=TextAlignment.Center;name.TextWrapping=TextWrapping.Wrap;name.MaxHeight=34;
+        stack.Children.Add(name);
+        var b=new Border{Width=width,Height=89,Padding=new Thickness(4,7,4,0),Background=Brushes.Transparent,Child=stack,
+            CornerRadius=new CornerRadius(10),ToolTip=(Path.GetExtension(entry.Path).ToLowerInvariant() is ".lnk" or ".url" or ".appref-ms"?"Skrót • ":"")+(Path.GetDirectoryName(entry.Path)==roots[1]?"Publiczny":"Osobisty")+"\n"+entry.Path,Cursor=Cursors.Hand};
+        b.BorderThickness=new Thickness(2);b.BorderBrush=selected.Contains(entry.Path)?B(mint):Brushes.Transparent;
+        b.ContextMenu=new ContextMenu();
+        b.ContextMenuOpening+=(_,_)=>{
+            var menu=b.ContextMenu;menu.Items.Clear();
+            Option(menu,"Otwórz",()=>Open(entry));Option(menu,"Utwórz nową grupę…",()=>NewGroup(Chosen(entry)));
+            Option(menu,"Informacje o pliku",()=>{
+                string info=entry.Path;
+                try{if(entry.Path.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))info+="\nCel: "+Target(entry.Path);}catch{info+="\nCel niedostępny";}
+                MessageBox.Show(info,Title);
+            });
+            foreach(var g in model.Groups)Option(menu,"Przenieś do „"+g+"”",()=>MoveIcons(entry,g));
+            if(Chosen(entry).Any(x=>model.Links.ContainsKey(x.Path)))Option(menu,"Przywróć kategorię automatyczną",()=>Change(m=>{foreach(var x in Chosen(entry))m.Links.Remove(x.Path);}));
+        };
+        Point? start=null;
+        b.MouseEnter+=(_,_)=>b.Background=B("#2A4059");
+        b.MouseLeave+=(_,_)=>b.Background=Brushes.Transparent;
+        b.MouseLeftButtonDown+=(_,e)=>{
+            if(Keyboard.Modifiers.HasFlag(ModifierKeys.Control)||Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)){
+                int i=displayed.IndexOf(anchor),j=displayed.IndexOf(entry);
+                if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)&&i>=0){
+                    for(int k=Math.Min(i,j);k<=Math.Max(i,j);k++)selected.Add(displayed[k].Path);
+                }else{if(!selected.Add(entry.Path))selected.Remove(entry.Path);anchor=entry;}
+                start=null;e.Handled=true;Draw();return;
+            }
+            anchor=entry;
+            if(e.ClickCount==2){start=null;Open(entry);}else start=e.GetPosition(b);
+        };
+        b.MouseLeftButtonUp+=(_,_)=>{if(start!=null&&selected.Count>0&&!selected.Contains(entry.Path)){selected.Clear();Draw();primary?.Draw();other?.Draw();}start=null;};
+        b.MouseMove+=(_,e)=>{
+            if(e.LeftButton==MouseButtonState.Released)start=null;
+            if(start.HasValue&&(e.GetPosition(b)-start.Value).Length>6) {
+                start=null;DragDrop.DoDragDrop(b,new DataObject(typeof(Entry),entry),DragDropEffects.Move);
+                b.Background=Brushes.Transparent;
+            }
+        };
+        DropOn(b,x=>Pair(x,entry),entry);
+        tiles[entry]=b;return b;
+    }
+    void Draw() {
+        if(scroll.ActualWidth<100)return;
+        displayed.Clear();columns.Children.Clear();columns.ColumnDefinitions.Clear();
+        var width=scroll.ActualWidth-22;
+        int count=Math.Max(1,(int)(width/385));
+        var lists=new StackPanel[count];var heights=new double[count];
+        for(int i=0;i<count;i++){
+            columns.ColumnDefinitions.Add(new ColumnDefinition());
+            var s=lists[i]=new StackPanel();Grid.SetColumn(s,i);columns.Children.Add(s);
+        }
+        int per=Math.Max(1,(int)((width/count-40)/87));
+        double cell=(width/count-42)/per;
+        int shown=0,groups=0;
+        bool Match(string s)=>s.Contains(filter,StringComparison.CurrentCultureIgnoreCase);
+        var grouped=items.GroupBy(model.Category).ToDictionary(x=>x.Key,x=>x.ToList());
+        foreach(var g in model.Sorted()) {
+            if(!OnThisScreen(g))continue;
+            bool custom=model.Groups.Contains(g);
+            var set=grouped.GetValueOrDefault(g,new List<Entry>()).Where(x=>Match(g)||Match(x.Name)).ToList();
+            if(set.Count==0&&(!custom||!Match(g)))continue;
+            shown+=set.Count;groups++;
+            int col=Array.IndexOf(heights,heights.Min());
+            heights[col]+=72+Math.Max(1,Math.Ceiling((double)set.Count/per))*89;
+            var panel=new StackPanel();
+            var card=new Border{Child=panel,Padding=new Thickness(10,10,10,9),Margin=new Thickness(7),
+                BorderBrush=B(custom?"#397770":"#293D55"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),Background=B($"#{model.Opacity*255/100:X2}102037")};
+            var head=new DockPanel{Height=32,Margin=new Thickness(6,0,4,6)};
+            var colors=new[]{mint,"#A7BEFF","#FFD28B","#79D2FF","#F0AECC","#CAA9FF","#72E4D8","#A2D8AF","#FFD28B",muted};
+            var color=custom?mint:colors[Array.IndexOf(Layout.Categories,g)];
+            var mark=new Border{Width=4,Height=17,CornerRadius=new CornerRadius(2),Background=B(color),Margin=new Thickness(0,0,10,0)};
+            Add(head,mark,Dock.Left);
+            if(custom)DropOn(card,x=>MoveIcons(x,g));
+            Button opts=null;opts=Btn("•••",()=>GroupMenu(opts,g));opts.Padding=new Thickness(8,3,8,3);opts.ToolTip="Opcje grupy";Add(head,opts,Dock.Right);
+            bool folded=model.Folded.Contains(g)&&filter=="";
+            var collapse=Btn(folded?"＋":"−",()=>Change(m=>Flip(m.Folded,g)));
+            collapse.Padding=new Thickness(7,3,7,3);collapse.ToolTip=folded?"Rozwiń":"Zwiń";Add(head,collapse,Dock.Right);
+            Add(head,Label("  "+set.Count+"  ",13,muted),Dock.Right);
+            var title=Label((model.Stars.Contains(g)?"★ ":"")+g,16,color,true);
+            title.ToolTip=g+" • przeciągnij na nagłówek innej grupy";
+            Point? from=null;
+            title.MouseLeftButtonDown+=(_,e)=>from=e.GetPosition(title);
+            title.MouseMove+=(_,e)=>{
+                if(e.LeftButton==MouseButtonState.Released)from=null;
+                if(from.HasValue&&(from.Value-e.GetPosition(title)).Length>6){
+                    from=null;DragDrop.DoDragDrop(title,new DataObject("PulpitPlus.Group",g),DragDropEffects.Move);
+                }
+            };
+            head.AllowDrop=true;
+            head.DragOver+=(_,e)=>{
+                if(e.Data.GetData("PulpitPlus.Group") is string name){
+                    e.Effects=name!=g&&model.Sorted().Contains(name)?DragDropEffects.Move:DragDropEffects.None;e.Handled=true;
+                }
+            };
+            head.Drop+=(_,e)=>{
+                if(e.Data.GetData("PulpitPlus.Group") is string name&&name!=g&&model.Sorted().Contains(name)){
+                    e.Handled=true;Dispatcher.BeginInvoke(()=>Change(m=>{
+                        var order=m.Sorted();order.Remove(name);order.Insert(order.IndexOf(g),name);m.Order=order;
+                        foreach(var list in new[]{m.Second,m.Stars})if(list.Contains(name)!=list.Contains(g))Flip(list,name);
+                    }));
+                }
+            };
+            head.Children.Add(title);panel.Children.Add(head);
+            if(folded){heights[col]-=Math.Max(1,Math.Ceiling((double)set.Count/per))*89;lists[col].Children.Add(card);continue;}
+            var wrap=new WrapPanel();
+            foreach(var e in set)wrap.Children.Add(Tile(e,cell));
+            if(set.Count==0){var tip=Label("Przeciągnij ikonę tutaj",14,muted);tip.Margin=new Thickness(15,22,0,22);wrap.Children.Add(tip);}
+            panel.Children.Add(wrap);lists[col].Children.Add(card);
+        }
+        if(groups==0)lists[0].Children.Add(Label("Brak pasujących ikon",18,muted));
+        stats.Text=$"Ikony  {shown} / {items.Count}   •   Grupy  {groups}"+(selected.Count>0?"   •   Wybrano "+selected.Count:"")+(Layout.Warning==null?"":"   •   "+Layout.Warning);
+        undo.IsEnabled=history.Count>0;undo.Opacity=undo.IsEnabled?1:.45;
+    }
+    void Toggle() {
+        if(secondary){primary.Detach();return;}
+        if(host!=null){Detach();return;}
+        try{
+            AttachScreen(Forms.Screen.PrimaryScreen);SyncScreens();
+            tray=new Forms.NotifyIcon{Icon=System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath),Text=Title,Visible=true};
+            var menu=new Forms.ContextMenuStrip();
+            menu.Items.Add("Wróć do okna",null,(_,_)=>Dispatcher.BeginInvoke(Detach));
+            menu.Items.Add("Zakończ",null,(_,_)=>Dispatcher.BeginInvoke(Close));
+            tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Dispatcher.BeginInvoke(Detach);
+            Hide();
+        }catch(Exception e){Detach();if(testName!=null)throw;Error(e);}
+    }
+    void Detach() {
+        StopSecond();target=null;var h=host;host=null;
+        if(h!=null&&!h.IsDisposed){h.RootVisual=null;h.Dispose();}
+        tray?.Dispose();tray=null;Content=root;mode.Content="Przypnij do pulpitu";if(WindowState==WindowState.Minimized)WindowState=WindowState.Maximized;Show();Activate();SyncWallpaper(true);Draw();
+    }
+    [STAThread] static int Main(string[] args) {
+        if(args.Contains("--enable-autostart")){
+            try{Login.Set(true);return 0;}catch(Exception ex){Error(ex);return 1;}
+        }
+        bool test=args.Contains("--test");
+        using var mutex=new System.Threading.Mutex(true,test?"PulpitPlusTest":"PulpitPlusMain",out bool first);
+        if(!first){if(args.Contains("--startup"))return 0;MessageBox.Show("Pulpit Plus jest już uruchomiony. Sprawdź pulpit lub pasek zadań.");return 0;}
+        try {
+            var app=new Application();
+            var w=new Board(test);
+            if(!test&&args.Contains("--startup")){
+                w.ShowActivated=false;w.WindowState=WindowState.Minimized;w.Loaded+=(_,_)=>w.AutoPin();
+            }
+            if(test) {
+                if(args.Contains("--minimized"))w.WindowState=WindowState.Minimized;
+                w.ShowInTaskbar=false;w.Left=-9000;w.Top=-9000;w.WindowStartupLocation=WindowStartupLocation.Manual;
+                w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>w.Test(args)));
+            }
+            app.Run(w);return 0;
+        }catch(Exception e){if(test)File.WriteAllText("test-error.txt",e.ToString());else Error(e);return 1;}
+    }
+}

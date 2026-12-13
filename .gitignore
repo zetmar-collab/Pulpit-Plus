@@ -1,0 +1,12 @@
+# Publikujemy tylko źródła, pliki projektu i instrukcję.
+/*
+!/.gitignore
+!/*.cs
+!/PulpitPlus.csproj
+!/app.manifest
+!/PulpitPlus.iss
+!/logo.ico
+!/README.md
+!/Program/
+/Program/*
+!/Program/Instrukcja.txt
