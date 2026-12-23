@@ -1,4 +1,4 @@
-﻿#define ProductVersion "2.1.0"
+﻿#define ProductVersion "2.2.0"
 [Setup]
 AppId={{648C4E4F-BD63-41FE-85E2-B31DC2BD48D4}
 AppName=Pulpit Plus
@@ -17,7 +17,7 @@ WizardStyle=modern
 SetupIconFile=logo.ico
 UninstallDisplayIcon={app}\Pulpit Plus.exe
 OutputDir=.
-OutputBaseFilename=Pulpit-Plus-2.1-Setup-x64
+OutputBaseFilename=Pulpit-Plus-2.2-Setup-x64
 Compression=lzma2/fast
 SolidCompression=yes
 RestartApplications=no

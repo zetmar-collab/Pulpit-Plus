@@ -81,7 +81,9 @@ partial class Board : Window {
                 watcher.Renamed+=(_,e)=>Dispatcher.BeginInvoke(()=>{
                     if(closing)return;
                     if(model.Links.TryGetValue(e.OldFullPath,out var group))
-                        Change(m=>{m.Links.Remove(e.OldFullPath);m.Links[e.FullPath]=group;});
+                        Change(m=>{m.Links.Remove(e.OldFullPath);m.Assign(e.FullPath,group);});
+                    else if(model.Ungrouped.Contains(e.OldFullPath))
+                        Change(m=>{m.Automatic(e.OldFullPath);m.Automatic(e.FullPath);m.Ungrouped.Add(e.FullPath);});
                     Refresh(false);
                 });
                 watcher.EnableRaisingEvents=true;watchers.Add(watcher);
@@ -210,7 +212,7 @@ partial class Board : Window {
     }
     static HashSet<string> selected=new(StringComparer.OrdinalIgnoreCase);
     Entry[] Chosen(Entry one=null)=>one!=null&&!selected.Contains(one.Path)?new[]{one}:items.Where(e=>selected.Contains(e.Path)).ToArray();
-    void MoveIcons(Entry e,string g)=>Change(m=>{foreach(var x in Chosen(e))m.Links[x.Path]=g;m.Folded.Remove(g);});
+    void MoveIcons(Entry e,string g)=>Change(m=>{foreach(var x in Chosen(e))m.Assign(x.Path,g);m.Folded.Remove(g);});
     List<Entry> displayed=new();
     Entry anchor;
     void DropOn(Border b,Action<Entry> action,Entry skip=null) {
@@ -249,14 +251,7 @@ partial class Board : Window {
         b.ContextMenu=new ContextMenu();
         b.ContextMenuOpening+=(_,_)=>{
             var menu=b.ContextMenu;menu.Items.Clear();
-            Option(menu,"Otwórz",()=>Open(entry));Option(menu,"Utwórz nową grupę…",()=>NewGroup(Chosen(entry)));
-            Option(menu,"Informacje o pliku",()=>{
-                string info=entry.Path;
-                try{if(entry.Path.EndsWith(".lnk",StringComparison.OrdinalIgnoreCase))info+="\nCel: "+Target(entry.Path);}catch{info+="\nCel niedostępny";}
-                MessageBox.Show(info,Title);
-            });
-            foreach(var g in model.Groups)Option(menu,"Przenieś do „"+g+"”",()=>MoveIcons(entry,g));
-            if(Chosen(entry).Any(x=>model.Links.ContainsKey(x.Path)))Option(menu,"Przywróć kategorię automatyczną",()=>Change(m=>{foreach(var x in Chosen(entry))m.Links.Remove(x.Path);}));
+            FillIconMenu(menu,entry);
         };
         Point? start=null;
         b.MouseEnter+=(_,_)=>b.Background=B("#2A4059");
@@ -285,7 +280,7 @@ partial class Board : Window {
     }
     void Draw() {
         if(scroll.ActualWidth<100)return;
-        displayed.Clear();columns.Children.Clear();columns.ColumnDefinitions.Clear();
+        loosePanel=null;displayed.Clear();columns.Children.Clear();columns.ColumnDefinitions.Clear();
         var width=scroll.ActualWidth-22;
         int count=Math.Max(1,(int)(width/385));
         var lists=new StackPanel[count];var heights=new double[count];
@@ -309,8 +304,9 @@ partial class Board : Window {
             var panel=new StackPanel();
             var card=new Border{Child=panel,Padding=new Thickness(10,10,10,9),Margin=new Thickness(7),
                 BorderBrush=B(custom?"#397770":"#293D55"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),Background=B($"#{model.Opacity*255/100:X2}102037")};
+            if(g==Layout.Loose)loosePanel=card;
             var head=new DockPanel{Height=32,Margin=new Thickness(6,0,4,6)};
-            var colors=new[]{mint,"#A7BEFF","#FFD28B","#79D2FF","#F0AECC","#CAA9FF","#72E4D8","#A2D8AF","#FFD28B",muted};
+            var colors=new[]{"#FFD693",mint,"#A7BEFF","#FFD28B","#79D2FF","#F0AECC","#CAA9FF","#72E4D8","#A2D8AF","#FFD28B",muted};
             var color=custom?mint:colors[Array.IndexOf(Layout.Categories,g)];
             var mark=new Border{Width=4,Height=17,CornerRadius=new CornerRadius(2),Background=B(color),Margin=new Thickness(0,0,10,0)};
             Add(head,mark,Dock.Left);

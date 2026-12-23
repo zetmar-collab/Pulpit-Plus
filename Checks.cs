@@ -29,6 +29,42 @@ partial class Board {
         if(payload.GetData(typeof(Entry)) is not Entry dragged)throw new Exception("drag");
         testName="Test";Pair(dragged,items[1]);
         if(model.Links.Count!=2||model.Groups.Count!=1)throw new Exception("drop");
+        void ClickCommand(Entry e,string label){
+            var menu=new ContextMenu();FillIconMenu(menu,e);
+            var cmd=menu.Items.OfType<MenuItem>().Single(x=>x.Header.ToString()==label);
+            cmd.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        ClickCommand(items[0],"Usuń z grupy");
+        if(model.Category(items[0])!=Layout.Loose||model.Category(items[1])!="Test"||loosePanel==null)throw new Exception("Remove single");
+        Undo();
+        selected.UnionWith(items.Select(e=>e.Path));
+        ClickCommand(items[0],"Usuń z grup (2)");
+        var persisted=Layout.Parse(File.ReadAllText(file));
+        if(items.Any(x=>persisted.Category(x)!=Layout.Loose))throw new Exception("Remove multiple");
+        Undo();
+        if(model.Links.Count!=2)throw new Exception("Undo ungroup");
+        var legacy=Layout.Parse("{\"Groups\":[\"Bez grupy\"],\"Links\":{\"A\":\"Bez grupy\"}}");
+        if(!legacy.Groups.Contains(legacy.Links["A"])||legacy.Links["A"]==Layout.Loose)throw new Exception("Legacy");
+        var example=Path.Combine(dir.FullName,"Próba, żółć.txt");
+        File.WriteAllText(example,"próba");
+        var input=new Entry(example,"Próba, żółć.txt","Dokumenty");
+        var ruleTest=new Layout();ruleTest.Rules[".txt"]="Inne";ruleTest.RemoveFromGroup(new[]{input});
+        if(ruleTest.Category(input)!=Layout.Loose||File.ReadAllText(example)!="próba")throw new Exception("Rule precedence");
+        ruleTest.Automatic(example);
+        if(ruleTest.Category(input)!="Inne")throw new Exception("Restore rule");
+        var shortcut=Path.Combine(dir.FullName,"Mój skrót.lnk");
+        dynamic ws=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic link=ws.CreateShortcut(shortcut);
+        link.TargetPath=example;link.Save();
+        System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link);
+        System.Runtime.InteropServices.Marshal.FinalReleaseComObject(ws);
+        if(Target(shortcut)!=example)throw new Exception("Shortcut target");
+        foreach(var path in new[]{example,shortcut,dir.FullName})System.Runtime.InteropServices.Marshal.FreeCoTaskMem(LocationId(path));
+        var preview=LocationWindow(new Entry(shortcut,"Mój skrót","Programy"));
+        var content=(StackPanel)((ScrollViewer)preview.Content).Content;
+        if(!content.Children.OfType<TextBox>().Select(x=>x.Text).SequenceEqual(new[]{shortcut,example}))throw new Exception("Location preview");
+        preview.Close();
+        try{LocationId(example+".missing");throw new Exception("Missing file");}catch(IOException){}
         Undo();if(model.Links.Count!=0||model.Groups.Count!=0)throw new Exception("undo");
         var m=new Layout();
         m.Create("Test",items[0],items[1]);m.Save(file);m=Layout.Parse(File.ReadAllText(file));
@@ -77,7 +113,7 @@ partial class Board {
             Detach();
             if(Content!=root||host!=null||other!=null||displayed.Count!=2)throw new Exception("detach");
         }
-        var result="OK clock, midnight, recovery, rules, selection, rename, undo, filter, classifier. "+stats.Text;
+        var result="OK location, ungroup, clock, midnight, recovery, rules, selection, rename, undo, filter, classifier. "+stats.Text;
         if(args.Contains("--bench")){
             items=Enumerable.Range(1,71).Select(i=>new Entry("Mock"+i+".txt","Test "+i,"Dokumenty")).ToList();
             model=new();Draw();root.UpdateLayout();

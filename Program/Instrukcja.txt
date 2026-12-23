@@ -1,4 +1,4 @@
-PULPIT PLUS 2.1  |  WINDOWS x64
+PULPIT PLUS 2.2  |  WINDOWS x64
 
 Autostart możesz włączyć dla bieżącego konta. Po zalogowaniu
 aplikacja czeka na pulpit Windows i przypina panel. Opcje → Autostart Windows
@@ -22,8 +22,13 @@ Tapeta pochodzi z ustawień Windows. Opcje → Krycie grup zmienia widoczność 
 F5 odświeża. Esc czyści wybór i wyszukiwanie przy aktywnym panelu.
 
 GRUPY I IKONY
-• Dwa kliknięcia otwierają element. Prawy przycisk pokazuje też informacje
-  o pliku i cel zwykłego skrótu .lnk.
+• Prawy przycisk → Usuń z grupy umieszcza ikonę w sekcji „Bez grupy”.
+  Można też zaznaczyć kilka ikon. Pliki i skróty zostają w swoich folderach.
+  Kliknij Cofnij lub wybierz Przywróć kategorię automatyczną w menu ikony.
+• Prawy przycisk → Podgląd lokalizacji pokazuje ścieżkę pliku lub folderu.
+  Dla skrótu .lnk osobno widać ścieżkę skrótu i jego cel, jeśli jest dostępny.
+  Kopiuj ścieżkę umieszcza ją w schowku. Pokaż w Eksploratorze zaznacza element.
+• Dwa kliknięcia otwierają element.
 • Przeciągnij ikonę na inną ikonę, by utworzyć grupę. Przeciągnij na nagłówek
   lub wolne miejsce własnej grupy, by dodać do niej element.
 • Ctrl z kliknięciem zaznacza kolejne ikony, Shift z kliknięciem wybiera zakres.

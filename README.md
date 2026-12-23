@@ -1,10 +1,19 @@
-# Pulpit Plus 2.1
+# Pulpit Plus 2.2
 
 Pulpit Plus porządkuje ikony pulpitu Windows w grupach. Przeciągnij jedną ikonę na drugą, nadaj grupie nazwę i przypnij panel do pulpitu. Pliki pozostają w swoich folderach.
 
-**[Pobierz instalator dla Windows 10 i 11 x64](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.1.0/Pulpit-Plus-2.1-Setup-x64.exe)** · [Wydania](https://github.com/zetmar-collab/Pulpit-Plus/releases) · [Instrukcja](Program/Instrukcja.txt)
+**[Pobierz instalator dla Windows 10 i 11 x64](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.2.0/Pulpit-Plus-2.2-Setup-x64.exe)** · [Wydania](https://github.com/zetmar-collab/Pulpit-Plus/releases) · [Instrukcja](Program/Instrukcja.txt)
 
 Instalator działa bez internetu i zawiera środowisko .NET. Instaluje program dla bieżącego użytkownika. Możesz wyłączyć domyślnie zaznaczony autostart podczas instalacji lub w menu **Opcje**. Instalator nie ma podpisu cyfrowego. Sumę SHA-256 znajdziesz przy wydaniu.
+
+[EXE bez instalacji](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.2.0/Pulpit-Plus-2.2-x64.exe) · [ZIP z instrukcją](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.2.0/Pulpit-Plus-2.2-x64.zip) — obie wersje wymagają .NET Desktop Runtime 8 x64.
+
+## Nowości w wersji 2.2
+
+- **Usuń z grupy** przenosi jedną lub kilka ikon do sekcji **Bez grupy**. Pliki pozostają na dysku. Możesz cofnąć zmianę lub przywrócić automatyczne sortowanie.
+- **Podgląd lokalizacji** pokazuje pełną ścieżkę i pozwala ją skopiować lub zaznaczyć element w Eksploratorze. Dla skrótów .lnk pokazuje osobno plik skrótu i jego cel, jeśli jest dostępny.
+
+Obie opcje znajdziesz po kliknięciu ikony prawym przyciskiem myszy.
 
 ## Funkcje
 
@@ -45,13 +54,13 @@ podczas testów w folderze tymczasowym.
 
 ## Instalator Windows x64
 
-Wydanie 2.1 zawiera polski zegar i datę na każdym panelu. Instalator zawiera
+Instalator zawiera
 środowisko .NET i obsługuje instalację bez uprawnień administratora.
 Do zbudowania instalatora potrzebny jest kompilator Inno Setup 6 z polskim językiem.
 
     dotnet publish -c Release -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=8.0.31 -p:DebugType=None -o .\bin\SetupPayload
     & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" PulpitPlus.iss
 
-Plik wynikowy to Pulpit-Plus-2.1-Setup-x64.exe. Przed instalacją zamknij
+Plik wynikowy to Pulpit-Plus-2.2-Setup-x64.exe. Przed instalacją zamknij
 uruchomioną wersję z menu ikony obok zegara. Instalacja standardowa aktualizuje
 skrót menu Start i zgodnie z wyborem użytkownika konfiguruje autostart.

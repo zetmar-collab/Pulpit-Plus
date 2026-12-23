@@ -54,7 +54,7 @@ partial class Board {
         Option(menu,"Rozwiń wszystkie grupy",()=>Change(m=>m.Folded.Clear()));
         menu.Items.Add(new Separator());
         var rules=new MenuItem{Header="Reguły sortowania"};
-        foreach(var g in model.Sorted())Option(rules,"Dodaj regułę do „"+g+"”…",()=>{
+        foreach(var g in model.Sorted().Where(x=>x!=Layout.Loose))Option(rules,"Dodaj regułę do „"+g+"”…",()=>{
             var key=Ask("Fragment nazwy lub rozszerzenie, np. .pdf","");
             if(string.IsNullOrWhiteSpace(key))return;
             Change(m=>m.Rules[key]=g);
@@ -74,10 +74,10 @@ partial class Board {
         }catch(Exception e){Error(e);}
         copies.IsEnabled=copies.Items.Count>0;menu.Items.Add(copies);
         Option(menu,"Sprawdź skróty…",Review);
-        var missing=model.Links.Keys.Where(k=>!items.Any(x=>StringComparer.OrdinalIgnoreCase.Equals(x.Path,k))).ToList();
+        var missing=model.Links.Keys.Concat(model.Ungrouped).Where(k=>!items.Any(x=>StringComparer.OrdinalIgnoreCase.Equals(x.Path,k))).ToList();
         if(missing.Count>0){
             var submenu=new MenuItem{Header="Nieobecne ikony ("+missing.Count+")"};
-            foreach(var path in missing)Option(submenu,"Zapomnij przypisanie: "+path,()=>Change(m=>m.Links.Remove(path)));
+            foreach(var path in missing)Option(submenu,"Zapomnij przypisanie: "+path,()=>Change(m=>m.Automatic(path)));
             menu.Items.Add(submenu);
         }
         menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;

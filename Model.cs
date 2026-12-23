@@ -16,7 +16,25 @@ class Layout {
     public Dictionary<string,string> Rules {get;set;}=new();
     public int Opacity {get;set;}=74;
     public bool Dual {get;set;}
+    public const string Loose = "Bez grupy";
+    public HashSet<string> Ungrouped {get;set;}=new(StringComparer.OrdinalIgnoreCase);
+    public void RemoveFromGroup(IEnumerable<Entry> entries){
+        foreach(var entry in entries){
+            Links.Remove(entry.Path);
+            Ungrouped.Add(entry.Path);
+        }
+        Folded.Remove(Loose);
+    }
+    public void Assign(string path,string group){
+        Ungrouped.Remove(path);
+        Links[path]=group;
+    }
+    public void Automatic(string path){
+        Links.Remove(path);
+        Ungrouped.Remove(path);
+    }
     public string Category(Entry item) {
+        if(Ungrouped.Contains(item.Path))return Loose;
         if(Links.TryGetValue(item.Path,out var g))return g;
         foreach(var rule in Rules)
             if(rule.Key.StartsWith(".")?Path.GetExtension(item.Path).Equals(rule.Key,StringComparison.OrdinalIgnoreCase):
@@ -40,9 +58,9 @@ class Layout {
         if(string.IsNullOrWhiteSpace(name)||name.Length>45||Groups.Concat(Categories).Contains(name,StringComparer.OrdinalIgnoreCase))
             throw new Exception("Wybierz inną, niepowtarzalną nazwę (do 45 znaków).");
         Groups.Insert(0,name);
-        foreach(var e in icons) Links[e.Path]=name;
+        foreach(var e in icons) Assign(e.Path,name);
     }
-    public static string[] Categories={"Programy","Dokumenty","Foldery","Internet","Grafika i zdjęcia","Muzyka i wideo","Narzędzia AI","Narzędzia","Archiwa","Inne"};
+    public static string[] Categories={Loose,"Programy","Dokumenty","Foldery","Internet","Grafika i zdjęcia","Muzyka i wideo","Narzędzia AI","Narzędzia","Archiwa","Inne"};
     public static string Classify(string p,bool folder) {
         if(folder) return "Foldery";
         var ext=Path.GetExtension(p).ToLowerInvariant().TrimStart('.');
@@ -90,6 +108,15 @@ class Layout {
     public static Layout Parse(string s){
         var m=JsonSerializer.Deserialize<Layout>(s)??throw new InvalidDataException();
         if(m.Groups==null||m.Links==null||m.Rules==null||m.Opacity<25||m.Opacity>100)throw new InvalidDataException();
+        if(m.Ungrouped==null||m.Ungrouped.Any(string.IsNullOrWhiteSpace))throw new InvalidDataException();
+        m.Ungrouped=new(m.Ungrouped,StringComparer.OrdinalIgnoreCase);
+        // Preserve custom groups created before this name was reserved.
+        var old=m.Groups.FirstOrDefault(g=>string.Equals(g,Loose,StringComparison.OrdinalIgnoreCase));
+        if(old!=null){
+            string replacement="Bez grupy (własna)";
+            for(int i=2;m.Groups.Contains(replacement,StringComparer.OrdinalIgnoreCase);i++)replacement=$"Bez grupy (własna {i})";
+            m.Rename(old,replacement);
+        }
         var names=new HashSet<string>(Categories,StringComparer.OrdinalIgnoreCase);
         foreach(var g in m.Groups)if(string.IsNullOrWhiteSpace(g)||g.Length>45||!names.Add(g))throw new InvalidDataException();
         var valid=m.Groups.Concat(Categories).ToHashSet();
@@ -98,6 +125,7 @@ class Layout {
         if(m.Links.Any(x=>string.IsNullOrWhiteSpace(x.Key)||!m.Groups.Contains(x.Value))||
            m.Rules.Any(x=>string.IsNullOrWhiteSpace(x.Key)||!valid.Contains(x.Value)))throw new InvalidDataException();
         m.Links=new(m.Links,StringComparer.OrdinalIgnoreCase);
+        if(m.Ungrouped.Overlaps(m.Links.Keys))throw new InvalidDataException();
         m.Rules=new(m.Rules,StringComparer.OrdinalIgnoreCase);
         return m;
     }
