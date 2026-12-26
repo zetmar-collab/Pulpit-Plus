@@ -43,6 +43,12 @@ partial class Board {
         if(items.Any(x=>persisted.Category(x)!=Layout.Loose))throw new Exception("Remove multiple");
         Undo();
         if(model.Links.Count!=2)throw new Exception("Undo ungroup");
+        Redo();if(model.Ungrouped.Count!=2)throw new Exception("Redo");Undo();
+        selected.UnionWith(items.Select(e=>e.Path));search.Text="Google";
+        if(Chosen().Length!=1)throw new Exception("Hidden selection");
+        ClickCommand(items[0],"Usuń z grupy");
+        if(model.Ungrouped.Count!=1||model.Category(items[1])!="Test")throw new Exception("Filter action");
+        Undo();
         var legacy=Layout.Parse("{\"Groups\":[\"Bez grupy\"],\"Links\":{\"A\":\"Bez grupy\"}}");
         if(!legacy.Groups.Contains(legacy.Links["A"])||legacy.Links["A"]==Layout.Loose)throw new Exception("Legacy");
         var example=Path.Combine(dir.FullName,"Próba, żółć.txt");
@@ -52,6 +58,12 @@ partial class Board {
         if(ruleTest.Category(input)!=Layout.Loose||File.ReadAllText(example)!="próba")throw new Exception("Rule precedence");
         ruleTest.Automatic(example);
         if(ruleTest.Category(input)!="Inne")throw new Exception("Restore rule");
+        var local=ShortcutMaker.Create(dir.FullName,example,"Zażółć");
+        var again=ShortcutMaker.Create(dir.FullName,example,"Zażółć");
+        var folderLink=ShortcutMaker.Create(dir.FullName,dir.FullName,"Folder");
+        var web=ShortcutMaker.Create(dir.FullName,"https://example.org/a b","Strona");
+        if(local==again||Target(local)!=example||Target(folderLink)!=dir.FullName||!File.ReadAllText(web).Contains("https://example.org/a%20b"))throw new Exception("New shortcut");
+        foreach(var badName in new[]{"..","CON","a/b","a:b"})try{ShortcutMaker.ValidateName(badName);throw new Exception("Invalid name");}catch(ArgumentException){}
         var shortcut=Path.Combine(dir.FullName,"Mój skrót.lnk");
         dynamic ws=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         dynamic link=ws.CreateShortcut(shortcut);
@@ -59,6 +71,12 @@ partial class Board {
         System.Runtime.InteropServices.Marshal.FinalReleaseComObject(link);
         System.Runtime.InteropServices.Marshal.FinalReleaseComObject(ws);
         if(Target(shortcut)!=example)throw new Exception("Shortcut target");
+        var shortcutBitmap=global::Background.Sta(()=>Shell.Icon(shortcut) as BitmapSource).GetAwaiter().GetResult();
+        if(shortcutBitmap==null)throw new Exception("Missing shortcut icon");
+        var convertedIcon=new FormatConvertedBitmap(shortcutBitmap,PixelFormats.Pbgra32,null,0);
+        var iconPixels=new int[convertedIcon.PixelWidth*convertedIcon.PixelHeight];
+        convertedIcon.CopyPixels(iconPixels,convertedIcon.PixelWidth*4,0);
+        if(!iconPixels.Any(pixel=>(pixel&0x00ffffff)!=0))throw new Exception("Black or empty shortcut icon");
         foreach(var path in new[]{example,shortcut,dir.FullName})System.Runtime.InteropServices.Marshal.FreeCoTaskMem(LocationId(path));
         var preview=LocationWindow(new Entry(shortcut,"Mój skrót","Programy"));
         var content=(StackPanel)((ScrollViewer)preview.Content).Content;
@@ -66,6 +84,18 @@ partial class Board {
         preview.Close();
         try{LocationId(example+".missing");throw new Exception("Missing file");}catch(IOException){}
         Undo();if(model.Links.Count!=0||model.Groups.Count!=0)throw new Exception("undo");
+        var safety=new Layout();safety.Create("Prywatne");
+        var first=Path.Combine(dir.FullName,"first.json");safety.Save(first);
+        File.WriteAllText(first,"{}");
+        if(Layout.Load(first,out var msg).Groups.Count!=1||msg==null)throw new Exception("Incomplete recovery");
+        safety.Save(first);
+        if(!Layout.Valid(first+".bak",out var restored)||restored.Groups.Count!=1)throw new Exception("Backup integrity");
+        File.WriteAllText(first,"{\"Groups\":[],\"Links\":{},\"Version\":99}");
+        if(!Layout.Load(first,out _).ReadOnly)throw new Exception("Future schema");
+        safety.Rules[".txt"]="Inne";
+        if(safety.Category(input with{Category="Foldery"})!="Foldery")throw new Exception("Folder rule");
+        safety.Assign(example,"Prywatne");safety.Remember(new[]{input with{Id="1"}});
+        if(safety.Category(input with{Id="2"})=="Prywatne"||FileIdentity.Read(example)==null)throw new Exception("Identity");
         var m=new Layout();
         m.Create("Test",items[0],items[1]);m.Save(file);m=Layout.Parse(File.ReadAllText(file));
         if(m.Category(items[0])!="Test"||m.Category(items[1])!="Test")throw new Exception("group");
@@ -83,11 +113,19 @@ partial class Board {
         search.Text="google";if(!stats.Text.StartsWith("Ikony  1 / 2"))throw new Exception("filter");search.Clear();
         root.UpdateLayout();
         if(args.Contains("--wallpaper")&&(!wallpaper.HasImage||root.Background is not DrawingBrush))throw new Exception("Wallpaper not loaded");
+        if(args.Contains("--wallpaper")){
+            var monitor=Forms.Screen.PrimaryScreen;
+            var worker=global::Background.Sta(()=>{var w=new Wallpaper();w.Update(monitor,true);return w;}).GetAwaiter().GetResult();
+            if(worker.Paint(root,true,monitor)==null)throw new Exception("Worker wallpaper");
+        }
         if(args.Contains("--preview")){
-        var before=items;items=Layout.Read(roots);Draw();root.UpdateLayout();
+        var before=items;var bg=root.Background;
+        wallpaper=new Wallpaper();
+        items=Enumerable.Range(1,18).Select(i=>new Entry("Test"+i+".txt","Przykład "+i,Layout.Categories[1+i%5])).ToList();
+        Draw();root.Background=B("#122038");root.UpdateLayout();
         var bmp=new RenderTargetBitmap(1340,860,96,96,PixelFormats.Pbgra32);
         bmp.Render(root);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
-        using(var f=File.Create("preview.png"))png.Save(f);items=before;Draw();}
+        using(var f=File.Create(Path.Combine(dir.FullName,"preview.png")))png.Save(f);root.Background=bg;items=before;Draw();}
         var check=new Layout();
         check.Create("A");check.Create("B");check.Rules[".txt"]="A";
         check.Stars.Add("A");check.Folded.Add("A");check.Second.Add("A");check.Rename("A","X");
@@ -113,7 +151,47 @@ partial class Board {
             Detach();
             if(Content!=root||host!=null||other!=null||displayed.Count!=2)throw new Exception("detach");
         }
-        var result="OK location, ungroup, clock, midnight, recovery, rules, selection, rename, undo, filter, classifier. "+stats.Text;
+        storage=Path.Combine(dir.FullName,"profiles");data=ProfilePath(DefaultName);
+        model=new Layout();model.Create("Praca",items[0]);model.Save(data);
+        SwitchProfile("Dom",true);
+        Change(m=>m.Opacity=85);
+        if(Compare(new Layout(),model).Length<20)throw new Exception("Compare");
+        SwitchProfile(DefaultName,false);
+        if(model.Opacity!=74||history.Count!=0||future.Count!=0)throw new Exception("Profile isolation");
+        SwitchProfile("Dom",false);
+        if(model.Opacity!=85)throw new Exception("Profile reload");
+        if(displayed.Count!=2)throw new Exception("Test data missing");
+        model.PrivateGroups.Add("Praca");Presentation();
+        if(displayed.Count!=1||displayed[0]!=items[1])throw new Exception("Visible group");
+        search.Text="Google";
+        if(displayed.Count!=0)throw new Exception("Privacy");
+        Presentation();model=new();Draw();
+        var orderTest=new Layout();
+        var ordered=new[]{new SortRule("B.","Internet","Pliki"),new SortRule(".txt","Inne","Pliki")};
+        SetRules(orderTest,ordered);
+        if(orderTest.Category(items[1])!="Internet")throw new Exception("Rule order");
+        SetRules(orderTest,ordered.Reverse());
+        if(Layout.Parse(orderTest.Json()).Category(items[1])!="Inne")throw new Exception("Rule priority");
+        if(Login.Matches(shortcut,example))throw new Exception("Wrong login link");
+        var renameSession=new DesktopSession{Data=Path.Combine(dir.FullName,"rename","uklad.json")};
+        renameSession.Model.Create("Test",items[0]);renameSession.Undo.Add(renameSession.Model.Json());
+        renameSession.Rename(items[0].Path,"nowy.lnk");
+        if(renameSession.Undo.Count!=1||!Layout.Parse(renameSession.Undo[0]).Links.ContainsKey("nowy.lnk"))throw new Exception("Rename history");
+        var different=new Layout();
+        different.Create("Stara",items[0] with{Id="1"});
+        different.Create("Nowa",items[0] with{Id="2"});
+        if(different.Category(items[0] with{Id="2"})!="Nowa")throw new Exception("Id override");
+        reading=true;Refresh(true);reading=false;
+        if(!refreshPending)throw new Exception("Pending F5");refreshPending=false;
+        var locked=Path.Combine(dir.FullName,"locked.json");
+        safety.Save(locked);
+        using(var blocker=File.Open(locked,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+            if(!Layout.Load(locked,out _).ReadOnly)throw new Exception("Lock");
+            try{safety.Save(locked);throw new Exception("Overwrite");}catch(IOException){}
+        }
+        if(!Layout.Valid(locked,out _))throw new Exception("Corrupt after lock");
+        if(global::Background.Sta(()=>Shell.Icon(example)).GetAwaiter().GetResult()==null)throw new Exception("Worker icons");
+        var result="OK profiles, shortcuts, privacy, redo, selection, identity,  location, ungroup, clock, midnight, recovery, rules, selection, rename, undo, filter, classifier. "+stats.Text;
         if(args.Contains("--bench")){
             items=Enumerable.Range(1,71).Select(i=>new Entry("Mock"+i+".txt","Test "+i,"Dokumenty")).ToList();
             model=new();Draw();root.UpdateLayout();
@@ -124,6 +202,9 @@ partial class Board {
                 result+=$" | {n} groups: {sw.ElapsedMilliseconds/4} ms";
             }
         }
-        File.WriteAllText("result.txt",result);Close();
+        var output=Path.Combine(dir.FullName,"result.txt");
+        File.WriteAllText(output,result);
+        using(var fileOut=new StreamWriter(new FileStream(File.Exists("result.txt")?Path.Combine(dir.FullName,"summary.txt"):"result.txt",FileMode.CreateNew)))fileOut.WriteLine(result+" | "+dir.FullName);
+        Close();
     }
 }

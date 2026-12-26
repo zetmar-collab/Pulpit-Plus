@@ -14,13 +14,19 @@ class Shell {
     }
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string path,uint attrs,out Info info,uint size,uint flags);
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("comctl32.dll",ExactSpelling=true)]
+    static extern IntPtr ImageList_GetIcon(IntPtr list,int index,uint style);
     public static ImageSource Icon(string p) {
-        SHGetFileInfo(p,0,out var info,(uint)Marshal.SizeOf<Info>(),0x100);
-        if(info.Icon==IntPtr.Zero) return null;
+        // Request the base image only. SHGFI_ICON may include a broken shortcut overlay.
+        const uint SHGFI_SYSICONINDEX=0x4000, ILD_TRANSPARENT=1;
+        var list=SHGetFileInfo(p,0,out var info,(uint)Marshal.SizeOf<Info>(),SHGFI_SYSICONINDEX);
+        if(list==IntPtr.Zero||info.index<0)return null;
+        var icon=ImageList_GetIcon(list,info.index,ILD_TRANSPARENT);
+        if(icon==IntPtr.Zero)return null;
         try {
-            var b=Imaging.CreateBitmapSourceFromHIcon(info.Icon,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
+            var b=Imaging.CreateBitmapSourceFromHIcon(icon,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());
             b.Freeze(); return b;
-        } finally {DestroyIcon(info.Icon);}
+        } finally {DestroyIcon(icon);}
     }
     delegate bool Callback(IntPtr window,IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(Callback callback,IntPtr data);

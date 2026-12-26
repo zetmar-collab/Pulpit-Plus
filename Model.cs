@@ -5,8 +5,26 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-record Entry(string Path, string Name, string Category, long Stamp=0);
-class Layout {
+record Entry(string Path, string Name, string Category, long Stamp=0,string Id=null);
+partial class Layout {
+    public int Version {get;set;}=3;
+    public List<string> PrivateGroups {get;set;}=new();
+    public Dictionary<string,string> Ids {get;set;}=new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string,string> Kinds {get;set;}=new(StringComparer.OrdinalIgnoreCase);
+    public bool Bound(string path)=>Links.ContainsKey(path)||Ungrouped.Contains(path);
+    public bool Replaced(Entry e)=>e.Id!=null&&Ids.TryGetValue(e.Path,out var id)&&e.Id!=id;
+    public void Remember(IEnumerable<Entry> items){
+        foreach(var e in items)if(e.Id!=null&&Bound(e.Path))Ids.TryAdd(e.Path,e.Id);
+    }
+    public bool Rebind(string from,string to,string id=null,bool overwrite=false){
+        if(!Bound(from)||(!overwrite&&!StringComparer.OrdinalIgnoreCase.Equals(from,to)&&Bound(to)))return false;
+        Links.TryGetValue(from,out var group);
+        Ids.TryGetValue(from,out var previous);
+        Automatic(from);Automatic(to);
+        if(group==null)Ungrouped.Add(to);else Links[to]=group;
+        if((id??previous)!=null)Ids[to]=id??previous;
+        return true;
+    }
     public List<string> Groups {get;set;} = new();
     public Dictionary<string,string> Links {get;set;} = new(StringComparer.OrdinalIgnoreCase);
     public List<string> Order {get;set;}=new();
@@ -22,6 +40,7 @@ class Layout {
         foreach(var entry in entries){
             Links.Remove(entry.Path);
             Ungrouped.Add(entry.Path);
+            if(entry.Id!=null)Ids[entry.Path]=entry.Id;
         }
         Folded.Remove(Loose);
     }
@@ -31,34 +50,44 @@ class Layout {
     }
     public void Automatic(string path){
         Links.Remove(path);
-        Ungrouped.Remove(path);
+        Ungrouped.Remove(path);Ids.Remove(path);
     }
-    public string Category(Entry item) {
-        if(Ungrouped.Contains(item.Path))return Loose;
-        if(Links.TryGetValue(item.Path,out var g))return g;
-        foreach(var rule in Rules)
-            if(rule.Key.StartsWith(".")?Path.GetExtension(item.Path).Equals(rule.Key,StringComparison.OrdinalIgnoreCase):
-                item.Name.Contains(rule.Key,StringComparison.CurrentCultureIgnoreCase))return rule.Value;
-        return item.Category;
+    public string RuleFor(Entry item){
+        foreach(var rule in Rules){
+            bool folder=item.Category=="Foldery";
+            string kind=Kinds.GetValueOrDefault(rule.Key,"Wszystkie");
+            if(kind=="Foldery"&&!folder||kind=="Pliki"&&folder)continue;
+            if(rule.Key.StartsWith(".")?!folder&&Path.GetExtension(item.Path).Equals(rule.Key,StringComparison.OrdinalIgnoreCase):
+                item.Name.Contains(rule.Key,StringComparison.CurrentCultureIgnoreCase))return rule.Key;
+        }
+        return null;
+    }
+    public string Category(Entry item){
+        if(!Replaced(item)){
+            if(Ungrouped.Contains(item.Path))return Loose;
+            if(Links.TryGetValue(item.Path,out var group))return group;
+        }
+        var key=RuleFor(item);
+        return key==null?item.Category:Rules[key];
     }
     public void Rename(string g,string n){
         if(!Groups.Contains(g))throw new InvalidDataException();
         var i=Groups.IndexOf(g);Groups.RemoveAt(i);Create(n);Groups.RemoveAt(0);Groups.Insert(i,n);
-        foreach(var list in new[]{Order,Folded,Second,Stars})if(list.Contains(g))list[list.IndexOf(g)]=n;
+        foreach(var list in new[]{Order,Folded,Second,Stars,PrivateGroups})if(list.Contains(g))list[list.IndexOf(g)]=n;
         foreach(var d in new[]{Links,Rules})foreach(var key in d.Keys.Where(k=>d[k]==g).ToArray())d[key]=n;
     }
     public List<string> Sorted()=>Order.Concat(Groups).Concat(Categories).Distinct().OrderByDescending(x=>Stars.Contains(x)).ToList();
     public void Delete(string group) {
         Groups.Remove(group);
-        foreach(var list in new[]{Order,Folded,Second,Stars})list.Remove(group);
-        foreach(var key in Rules.Keys.Where(k=>Rules[k]==group).ToArray())Rules.Remove(key);
-        foreach(var k in Links.Where(x=>x.Value==group).Select(x=>x.Key).ToList()) Links.Remove(k);
+        foreach(var list in new[]{Order,Folded,Second,Stars,PrivateGroups})list.Remove(group);
+        foreach(var key in Rules.Keys.Where(k=>Rules[k]==group).ToArray()){Rules.Remove(key);Kinds.Remove(key);}
+        foreach(var k in Links.Where(x=>x.Value==group).Select(x=>x.Key).ToList()) Automatic(k);
     }
     public void Create(string name, params Entry[] icons) {
         if(string.IsNullOrWhiteSpace(name)||name.Length>45||Groups.Concat(Categories).Contains(name,StringComparer.OrdinalIgnoreCase))
             throw new Exception("Wybierz inną, niepowtarzalną nazwę (do 45 znaków).");
         Groups.Insert(0,name);
-        foreach(var e in icons) Assign(e.Path,name);
+        foreach(var e in icons){Assign(e.Path,name);if(e.Id!=null)Ids[e.Path]=e.Id;}
     }
     public static string[] Categories={Loose,"Programy","Dokumenty","Foldery","Internet","Grafika i zdjęcia","Muzyka i wideo","Narzędzia AI","Narzędzia","Archiwa","Inne"};
     public static string Classify(string p,bool folder) {
@@ -98,7 +127,7 @@ class Layout {
                     if((a&(FileAttributes.Hidden|FileAttributes.System))!=0) continue;
                     bool dir=a.HasFlag(FileAttributes.Directory);
                     var name=!dir && Regex.IsMatch(p,@"\.(lnk|url|appref-ms)$",RegexOptions.IgnoreCase)? Path.GetFileNameWithoutExtension(p):Path.GetFileName(p);
-                    list.Add(new(p,name,Classify(p,dir),dir?0:File.GetLastWriteTimeUtc(p).Ticks));
+                    list.Add(new(p,name,Classify(p,dir),dir?0:File.GetLastWriteTimeUtc(p).Ticks,FileIdentity.Read(p)));
                 } catch(IOException) {} catch(UnauthorizedAccessException) {}
             }
         }
@@ -106,10 +135,23 @@ class Layout {
     }
     public string Json()=>JsonSerializer.Serialize(this);
     public static Layout Parse(string s){
+        using var doc=JsonDocument.Parse(s);
+        var root=doc.RootElement;
+        if(root.ValueKind!=JsonValueKind.Object||!root.TryGetProperty("Groups",out _)||!root.TryGetProperty("Links",out _)||
+            root.EnumerateObject().GroupBy(x=>x.Name,StringComparer.OrdinalIgnoreCase).Any(g=>g.Count()>1))throw new InvalidDataException("Niepełny układ.");
+        if(root.TryGetProperty("Version",out var version)){
+            if(version.ValueKind!=JsonValueKind.Number||!version.TryGetInt32(out int v))throw new InvalidDataException();
+            if(v!=3)throw new NotSupportedException("Ten układ wymaga innej wersji Pulpit Plus.");
+            foreach(var field in new[]{"Ungrouped","Rules","PrivateGroups","Kinds","Ids","Order","Folded","Second","Stars","Dual","Opacity"})
+                if(!root.TryGetProperty(field,out _))throw new InvalidDataException("Brak pola "+field);
+        }
         var m=JsonSerializer.Deserialize<Layout>(s)??throw new InvalidDataException();
         if(m.Groups==null||m.Links==null||m.Rules==null||m.Opacity<25||m.Opacity>100)throw new InvalidDataException();
         if(m.Ungrouped==null||m.Ungrouped.Any(string.IsNullOrWhiteSpace))throw new InvalidDataException();
         m.Ungrouped=new(m.Ungrouped,StringComparer.OrdinalIgnoreCase);
+        if(m.PrivateGroups==null||m.Ids==null||m.Kinds==null||m.Order==null||m.Folded==null||m.Stars==null||m.Second==null)throw new InvalidDataException();
+        m.Ids=new(m.Ids,StringComparer.OrdinalIgnoreCase);m.Kinds=new(m.Kinds,StringComparer.OrdinalIgnoreCase);
+        if(m.Ids.Any(x=>string.IsNullOrWhiteSpace(x.Value))||m.Kinds.Values.Any(v=>v is not ("Wszystkie" or "Foldery" or "Pliki")))throw new InvalidDataException();
         // Preserve custom groups created before this name was reserved.
         var old=m.Groups.FirstOrDefault(g=>string.Equals(g,Loose,StringComparison.OrdinalIgnoreCase));
         if(old!=null){
@@ -120,7 +162,7 @@ class Layout {
         var names=new HashSet<string>(Categories,StringComparer.OrdinalIgnoreCase);
         foreach(var g in m.Groups)if(string.IsNullOrWhiteSpace(g)||g.Length>45||!names.Add(g))throw new InvalidDataException();
         var valid=m.Groups.Concat(Categories).ToHashSet();
-        foreach(var list in new[]{m.Order,m.Folded,m.Second,m.Stars})
+        foreach(var list in new[]{m.Order,m.Folded,m.Second,m.Stars,m.PrivateGroups})
             if(list==null||list.Any(x=>!valid.Contains(x))||list.Count!=list.Distinct().Count())throw new InvalidDataException();
         if(m.Links.Any(x=>string.IsNullOrWhiteSpace(x.Key)||!m.Groups.Contains(x.Value))||
            m.Rules.Any(x=>string.IsNullOrWhiteSpace(x.Key)||!valid.Contains(x.Value)))throw new InvalidDataException();
@@ -137,29 +179,43 @@ class Layout {
         catch(IOException){files=Array.Empty<string>();}catch(UnauthorizedAccessException){files=Array.Empty<string>();}
         foreach(var f in files)yield return f;
     }
+    static bool WellFormed(string path){
+        var json=File.ReadAllText(path);
+        try{Parse(json);return true;}
+        catch(Exception e) when(e is JsonException or InvalidDataException or ArgumentException or FormatException or InvalidOperationException){return false;}
+    }
     public static bool Valid(string path,out Layout result){
         try{result=Parse(File.ReadAllText(path));return true;}catch(Exception){result=null;return false;}
     }
     public static Layout Load(string path,out string note){
         note=null;
-        if(Valid(path,out var m))return m;
+        Layout m;
+        if(File.Exists(path)){
+            try{m=Parse(File.ReadAllText(path));return m;}
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or NotSupportedException){
+                note="Odczyt układu jest zablokowany. "+e.Message;
+                return new Layout{ReadOnly=true};
+            }catch(Exception e) when(e is JsonException or InvalidDataException or ArgumentException or FormatException or InvalidOperationException){}
+        }
         foreach(var file in Copies(path))if(Valid(file,out m)){
             note="Wczytano ostatnią poprawną kopię układu.";return m;
         }
         if(File.Exists(path)||File.Exists(path+".bak"))note="Nie można odczytać układu. Wyświetlam domyślne grupy. Uszkodzone pliki zostaną zachowane.";
         return new();
     }
+    [System.Text.Json.Serialization.JsonIgnore] public bool ReadOnly {get;set;}
     public void Save(string path) {
+        if(ReadOnly)throw new IOException("Zapis jest zablokowany.");
         var dir=Path.Combine(Path.GetDirectoryName(path),"Kopie");
         Directory.CreateDirectory(dir);
         var json=Json();Parse(json);
         var tmp=path+".tmp";
         File.WriteAllText(tmp,json);
-        if(!File.Exists(path)){File.Move(tmp,path);return;}
+        if(!File.Exists(path)){if(!File.Exists(path+".bak"))File.Copy(tmp,path+".bak");File.Move(tmp,path);return;}
         string backup=path+".bak";
-        if(!Valid(path,out _))backup=path+".uszkodzony-"+Guid.NewGuid();
+        if(!WellFormed(path))backup=path+".uszkodzony-"+Guid.NewGuid();
         else{
-            if(File.Exists(backup)&&!Valid(backup,out _))File.Copy(backup,backup+".uszkodzony-"+Guid.NewGuid());
+            if(File.Exists(backup)&&!WellFormed(backup))File.Copy(backup,backup+".uszkodzony-"+Guid.NewGuid());
             var stamp=DateTime.Now;
             var slot=Path.Combine(dir,$"{stamp.DayOfYear%30:D2}.json");
             if(!File.Exists(slot)||File.GetLastWriteTime(slot).Date!=stamp.Date){

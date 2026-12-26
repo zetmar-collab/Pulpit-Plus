@@ -10,10 +10,23 @@ using Forms=System.Windows.Forms;
 
 static class Login {
     public static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Pulpit Plus.lnk");
-    public static bool Enabled=>File.Exists(FileName);
+    public static bool Matches(string path,string executable){
+        if(!File.Exists(path))return false;
+        try{
+            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            try{
+                dynamic link=shell.CreateShortcut(path);
+                try{return string.Equals((string)link.TargetPath,executable,StringComparison.OrdinalIgnoreCase)
+                    &&string.Equals((string)link.Arguments,"--startup",StringComparison.Ordinal);}
+                finally{Marshal.FinalReleaseComObject(link);}
+            }finally{Marshal.FinalReleaseComObject(shell);}
+        }catch{return false;}
+    }
+    public static bool Enabled=>Matches(FileName,Environment.ProcessPath);
     public static void Set(bool enable){
+        if(File.Exists(FileName)&&!Enabled)throw new IOException("Skrót Autostartu należy do innej kopii programu. Nie zmieniono go.");
         if(!enable){
-            if(Enabled)File.Move(FileName,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Pulpit Plus-disabled.lnk"),true);
+            if(Enabled)File.Move(FileName,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Pulpit Plus-disabled-"+Guid.NewGuid()+".lnk"),false);
             return;
         }
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
@@ -41,6 +54,13 @@ partial class Board {
     }
     void Options(Button button){
         var menu=new ContextMenu();
+        if(presenting){
+            Option(menu,"Zakończ prezentację",Presentation);
+            menu.PlacementTarget=button;menu.IsOpen=true;return;
+        }
+        menu.Items.Add(Profiles());
+        Option(menu,model.PrivateGroups.Count==0?"Prezentacja • ukryj wszystkie grupy":"Prezentacja • ukryj prywatne grupy",Presentation);
+        Option(menu,"Nowy skrót…",()=>ShortcutDialog());
         Option(menu,Login.Enabled?"✓  Autostart Windows — wyłącz":"Autostart Windows — włącz",()=>{
             try{Login.Set(!Login.Enabled);}catch(Exception e){Error(e);}
         });
@@ -53,31 +73,23 @@ partial class Board {
         menu.Items.Add(opacity);
         Option(menu,"Rozwiń wszystkie grupy",()=>Change(m=>m.Folded.Clear()));
         menu.Items.Add(new Separator());
-        var rules=new MenuItem{Header="Reguły sortowania"};
-        foreach(var g in model.Sorted().Where(x=>x!=Layout.Loose))Option(rules,"Dodaj regułę do „"+g+"”…",()=>{
-            var key=Ask("Fragment nazwy lub rozszerzenie, np. .pdf","");
-            if(string.IsNullOrWhiteSpace(key))return;
-            Change(m=>m.Rules[key]=g);
-        });
-        if(model.Rules.Count>0)rules.Items.Add(new Separator());
-        foreach(var pair in model.Rules)Option(rules,"Usuń: "+pair.Key+" → "+pair.Value,()=>Change(m=>m.Rules.Remove(pair.Key)));
-        menu.Items.Add(rules);
+        Option(menu,"Reguły sortowania…",EditRules);
         var copies=new MenuItem{Header="Przywróć układ z kopii"};
         try{
             foreach(var path in Layout.Copies(data)){
                 var label=File.GetLastWriteTime(path).ToString("dd.MM.yyyy HH:mm:ss")+(path.EndsWith(".bak")?"  •  poprzedni zapis":"");
                 Option(copies,label,()=>{
                     if(!Layout.Valid(path,out var saved)){MessageBox.Show("Nieprawidłowa kopia.",Title);return;}
-                    if(Confirm("Przywrócić układ z "+label+"?\nGrupy własne: "+string.Join(", ",saved.Groups)+"\nPrzypisania: "+saved.Links.Count))Apply(saved);
+                    CompareCopy(saved,label);
                 });
             }
         }catch(Exception e){Error(e);}
         copies.IsEnabled=copies.Items.Count>0;menu.Items.Add(copies);
         Option(menu,"Sprawdź skróty…",Review);
-        var missing=model.Links.Keys.Concat(model.Ungrouped).Where(k=>!items.Any(x=>StringComparer.OrdinalIgnoreCase.Equals(x.Path,k))).ToList();
+        var missing=model.Links.Keys.Concat(model.Ungrouped).Where(k=>!items.Any(x=>StringComparer.OrdinalIgnoreCase.Equals(x.Path,k)&&!model.Replaced(x))).ToList();
         if(missing.Count>0){
-            var submenu=new MenuItem{Header="Nieobecne ikony ("+missing.Count+")"};
-            foreach(var path in missing)Option(submenu,"Zapomnij przypisanie: "+path,()=>Change(m=>m.Automatic(path)));
+            var submenu=new MenuItem{Header="Napraw powiązania ("+missing.Count+")"};
+            foreach(var path in missing)Option(submenu,path,()=>Repair(path));
             menu.Items.Add(submenu);
         }
         menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;
@@ -112,6 +124,7 @@ partial class Board {
     static void Flip(List<string> list,string value){if(!list.Remove(value))list.Add(value);}
     void GroupMenu(Button button,string g){
         var menu=new ContextMenu();
+        Option(menu,model.PrivateGroups.Contains(g)?"Pokaż podczas prezentacji":"Ukryj podczas prezentacji",()=>Change(m=>Flip(m.PrivateGroups,g)));
         Option(menu,model.Stars.Contains(g)?"Odepnij z góry":"Przypnij na górze",()=>Change(m=>Flip(m.Stars,g)));
         void Move(int step)=>Change(m=>{
             var order=m.Sorted();int i=order.IndexOf(g);
@@ -124,6 +137,7 @@ partial class Board {
         Option(menu,"Przesuń wcześniej",()=>Move(-1));Option(menu,"Przesuń później",()=>Move(1));
         Option(menu,model.Second.Contains(g)?"Na główny monitor":"Na drugi monitor",()=>Change(m=>{Flip(m.Second,g);if(m.Second.Contains(g))m.Dual=true;}));
         if(model.Groups.Contains(g)){
+            Option(menu,"Nowy skrót w grupie…",()=>ShortcutDialog(g));
             Option(menu,"Zmień nazwę",()=>Rename(g));Option(menu,"Usuń grupę",()=>Delete(g));
         }
         menu.PlacementTarget=button;menu.IsOpen=true;

@@ -1,4 +1,4 @@
-PULPIT PLUS 2.2  |  WINDOWS x64
+PULPIT PLUS 2.3.1  |  WINDOWS x64
 
 Autostart możesz włączyć dla bieżącego konta. Po zalogowaniu
 aplikacja czeka na pulpit Windows i przypina panel. Opcje → Autostart Windows
@@ -20,6 +20,37 @@ umożliwia powrót lub zamknięcie. Zamknięcie nie wyłącza autostartu.
 Strzałki skrótów znikają tylko w panelu. Program nie przenosi plików.
 Tapeta pochodzi z ustawień Windows. Opcje → Krycie grup zmienia widoczność tła.
 F5 odświeża. Esc czyści wybór i wyszukiwanie przy aktywnym panelu.
+
+NOWY SKRÓT
+Kliknij + Skrót na górnym pasku. Wybierz plik lub folder albo wklej adres
+https:// lub http://. Podaj nazwę, wskaż grupę i kliknij Utwórz skrót.
+W grupie własnej skrót dodasz też przez ••• → Nowy skrót w grupie.
+Powstaje prawdziwy skrót .lnk lub .url na pulpicie osobistym. Zajęta nazwa
+dostaje numer. Cofnij dotyczy układu i nie kasuje utworzonych plików.
+
+ZAZNACZANIE I HISTORIA
+Każdy panel ma własny wybór. Po zaznaczeniu ikon kliknij Wybrano na dolnym
+pasku, aby obejrzeć listę i odznaczyć wybrane pozycje. Zmiana filtra usuwa
+z wyboru ukryte ikony. Cofnij i Ponów obsługują również Ctrl+Z i Ctrl+Y,
+gdy kursor jest poza wyszukiwarką. Nowa operacja czyści historię Ponów.
+
+PROFILE I PREZENTACJE
+Opcje → Profil tworzy kopię aktualnego układu. Każdy profil ma oddzielne
+grupy, reguły i kopie. Wszystkie korzystają z tych samych plików pulpitu.
+Zmiana profilu zeruje historię. Program pamięta ostatnio wybrany profil.
+W menu ••• wskaż Ukryj podczas prezentacji. Włącz pokaz przez Opcje lub F8.
+Jeśli nie zaznaczono żadnej prywatnej grupy, znikną wszystkie grupy.
+Aby wrócić, kliknij Zakończ pokaz lub F8. Ten tryb działa tylko w panelach
+programu. Nie ukrywa plików w Eksploratorze, tapety ani pozostałych okien.
+
+REGUŁY, KOPIE I NAPRAWA
+Opcje → Reguły sortowania pozwala wybrać warunek, typ i grupę.
+Użyj Dodaj lub Zmień, ustaw kolejność strzałkami, sprawdź podgląd ikon
+i kliknij Zapisz listę reguł. Rozszerzenia dotyczą wyłącznie plików.
+W Opcje → Przywróć układ z kopii kliknij datę i porównaj zmiany przed zapisem.
+Opcje → Napraw powiązania pojawia się przy brakujących lub zastąpionych
+ikonach. Wybierz wpis, wskaż obecną ikonę na pulpicie i kliknij Połącz.
+Program rozróżnia pliki po identyfikatorze, jeśli dysk go udostępnia.
 
 GRUPY I IKONY
 • Prawy przycisk → Usuń z grupy umieszcza ikonę w sekcji „Bez grupy”.
@@ -44,7 +75,7 @@ GRUPY I IKONY
 • Opcje → Sprawdź skróty sprawdza lokalne cele .lnk bez otwierania i usuwania.
   Niedostępny dysk lub cel specjalny może wymagać ręcznego sprawdzenia.
 • Nazwy obserwowane są podczas pracy programu. Po zmianie nazwy poza programem
-  sprawdź Opcje → Nieobecne ikony. Plik o tej samej ścieżce może przejąć grupę.
+  sprawdź Opcje → Napraw powiązania.
 
 DWA MONITORY
 W menu ••• grupy wybierz Na drugi monitor. Włącza to drugi panel po przypięciu.
@@ -53,7 +84,7 @@ pozwala wyłączyć podział bez kasowania przypisań. Domyślnie drugi ekran je
 
 KOPIE I USTAWIENIA
 Cofnij obejmuje 50 ostatnich zmian układu w sesji. Zapis znajduje się w
-%LOCALAPPDATA%\Pulpit Plus\uklad.json. Od drugiego zapisu powstaje kopia .bak
+%LOCALAPPDATA%\Pulpit Plus\uklad.json. Od pierwszego zapisu powstaje kopia .bak
 oraz rotacyjne kopie poprzedniego stanu (30 miejsc). Opcje → Przywróć układ
 z kopii pokazuje listę dostępnych wersji. Program próbuje odzyskać uszkodzony
 układ z kopii. Autostart jest niezależny od układu.

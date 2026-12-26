@@ -46,6 +46,7 @@ sealed class Wallpaper {
             return new(file,file.Length==0?0:File.GetLastWriteTimeUtc(file).Ticks,shell.GetPosition(),shell.GetBackgroundColor(),bounds,Forms.SystemInformation.VirtualScreen);
         } finally { Marshal.ReleaseComObject(shell); }
     }
+    public Wallpaper Copy()=>(Wallpaper)MemberwiseClone();
     public bool Update(Forms.Screen screen,bool force) {
         try {
             var next=Current(screen);
@@ -53,7 +54,13 @@ sealed class Wallpaper {
             BitmapSource source=null;
             if(next.File.Length!=0){
                 using var stream=new FileStream(next.File,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
-                source=BitmapFrame.Create(stream,BitmapCreateOptions.IgnoreImageCache,BitmapCacheOption.OnLoad);
+                var frame=BitmapFrame.Create(stream,BitmapCreateOptions.IgnoreImageCache,BitmapCacheOption.OnLoad);
+                // Copy pixels so the UI never accesses a decoder owned by the STA worker.
+                var converted=new FormatConvertedBitmap(frame,PixelFormats.Pbgra32,null,0);
+                int stride=checked(converted.PixelWidth*4);
+                byte[] pixels=new byte[checked(stride*converted.PixelHeight)];
+                converted.CopyPixels(pixels,stride,0);
+                source=BitmapSource.Create(converted.PixelWidth,converted.PixelHeight,96,96,PixelFormats.Pbgra32,null,pixels,stride);
                 source.Freeze();
             }
             image=source;state=next;return true;

@@ -16,6 +16,8 @@ partial class Board {
             try{Reveal(Target(entry.Path));}catch(Exception e){Error(e);}
         });
         menu.Items.Add(new Separator());
+        if(presenting)return;
+        if(!IsLink(entry))Option(menu,"Utwórz skrót do tego elementu…",()=>ShortcutDialog(null,entry.Path));
         var chosen=Chosen(entry);
         var grouped=chosen.Where(x=>model.Category(x)!=Layout.Loose).ToArray();
         if(grouped.Length>0){
@@ -31,7 +33,7 @@ partial class Board {
         if(chosen.Any(x=>model.Links.ContainsKey(x.Path)||model.Ungrouped.Contains(x.Path)))
             Option(menu,"Przywróć kategorię automatyczną",()=>Change(m=>{foreach(var x in chosen)m.Automatic(x.Path);}));
         Option(menu,"Utwórz nową grupę…",()=>NewGroup(chosen));
-        foreach(var g in model.Groups)Option(menu,"Przenieś do „"+g+"”",()=>MoveIcons(entry,g));
+        foreach(var g in model.Groups)Option(menu,"Przenieś do „"+g+"”",()=>MoveIcons(chosen,g));
     }
 
     Border loosePanel;
@@ -47,11 +49,13 @@ partial class Board {
         if(id==IntPtr.Zero)throw new IOException("Eksplorator nie rozpoznał tej lokalizacji.");
         return id;
     }
-    static void Reveal(string path){
+    static async void Reveal(string path){
         try{
+            await global::Background.Sta(()=>{
             var id=LocationId(path);
             try{Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(id,0,IntPtr.Zero,0));}
             finally{Marshal.FreeCoTaskMem(id);}
+            return true;});
         }catch(Exception e){Error(e);}
     }
     Window LocationWindow(Entry entry){

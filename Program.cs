@@ -14,12 +14,8 @@ using Forms=System.Windows.Forms;
 using static System.Windows.HorizontalAlignment;
 
 partial class Board : Window {
-    static string data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Pulpit Plus","uklad.json");
     static readonly string[] roots={Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)};
-    static Layout model=new();
-    static List<Entry> items=new();
     Dictionary<string,ImageSource> icons=new();
-    static List<string> history=new();
     DockPanel root=new();
     Grid columns=new();
     ScrollViewer scroll=new(){VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
@@ -60,18 +56,23 @@ partial class Board : Window {
     }
     static void Add(DockPanel p,UIElement el,Dock dock) { DockPanel.SetDock(el,dock);p.Children.Add(el); }
     static void Error(Exception ex)=>MessageBox.Show(ex.Message,"Pulpit Plus",MessageBoxButton.OK,MessageBoxImage.Warning);
-    readonly Wallpaper wallpaper=new();
+    Wallpaper wallpaper=new();
     string screenName;
     void PaintWallpaper(){
         var brush=wallpaper.Paint(root,host!=null,target??Forms.Screen.PrimaryScreen);
         root.Background=brush??B("#0C1626");
     }
-    void SyncWallpaper(bool force=false){
+    async void SyncWallpaper(bool force=false){
         var screen=target??(!IsVisible?Forms.Screen.PrimaryScreen:Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle));
         screenName=screen.DeviceName;
-        if(wallpaper.Update(screen,force)||force)PaintWallpaper();
+        int request=++wallpaperRequest;
+        try{
+            var next=wallpaper.Copy();
+            var changed=testing?next.Update(screen,force):await global::Background.Sta(()=>next.Update(screen,force));
+            if(!closing&&request==wallpaperRequest&&(changed||force)){wallpaper=next;PaintWallpaper();}
+        }catch(Exception ex){Debug.WriteLine(ex.GetType().Name);}
     }
-    bool testing,reading,closing;
+    bool testing,reading,closing,initialized;
     readonly List<FileSystemWatcher> watchers=new();
     void WatchFolders(){
         foreach(var folder in roots.Distinct(StringComparer.OrdinalIgnoreCase)){
@@ -80,22 +81,20 @@ partial class Board : Window {
                 var watcher=new FileSystemWatcher(folder){NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName};
                 watcher.Renamed+=(_,e)=>Dispatcher.BeginInvoke(()=>{
                     if(closing)return;
-                    if(model.Links.TryGetValue(e.OldFullPath,out var group))
-                        Change(m=>{m.Links.Remove(e.OldFullPath);m.Assign(e.FullPath,group);});
-                    else if(model.Ungrouped.Contains(e.OldFullPath))
-                        Change(m=>{m.Automatic(e.OldFullPath);m.Automatic(e.FullPath);m.Ungrouped.Add(e.FullPath);});
-                    Refresh(false);
+                    try{session.Rename(e.OldFullPath,e.FullPath);}catch(Exception ex){Error(ex);}
+                    Refresh(true);
                 });
                 watcher.EnableRaisingEvents=true;watchers.Add(watcher);
             }catch(Exception e){Debug.WriteLine(e);}
         }
     }
     public Board(bool test,Board parent=null) {
-        testing=test&&parent==null;primary=parent;
+        testing=test&&parent==null;primary=parent;session=parent?.session??new DesktopSession();
         Title="Pulpit Plus";Width=1340;Height=860;MinWidth=990;MinHeight=540;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;Background=B("#0C1626");
         WindowState=test?WindowState.Normal:WindowState.Maximized;
-        if(!test&&!secondary){model=Layout.Load(data,out var note);if(note!=null)Loaded+=(_,_)=>MessageBox.Show(note,Title);}
+        storage=secondary?parent.storage:Path.GetDirectoryName(data);
+        if(!test&&!secondary)LoadProfile();
         root.Background=new LinearGradientBrush(Color.FromRgb(14,30,48),Color.FromRgb(9,16,30),60);
         TextOptions.SetTextFormattingMode(root,TextFormattingMode.Display);
         root.LastChildFill=true;
@@ -104,10 +103,12 @@ partial class Board : Window {
         Add(top,brand,Dock.Left);
         mode=Btn("Przypnij do pulpitu",Toggle);
         Add(top,mode,Dock.Right);
-        Button settings=null;settings=Btn("Opcje",()=>Options(settings));Add(top,settings,Dock.Right);
-        Add(top,Btn("＋  Nowa grupa",()=>NewGroup(),true),Dock.Right);
+        settingsButton=Btn("Opcje",()=>{if(presenting)Presentation();else Options(settingsButton);});Add(top,settingsButton,Dock.Right);
+        createButton=Btn("＋ Grupa",()=>NewGroup(),true);Add(top,createButton,Dock.Right);
+        shortcutButton=Btn("＋ Skrót",()=>ShortcutDialog());Add(top,shortcutButton,Dock.Right);
+        redo=Btn("Ponów",Redo);Add(top,redo,Dock.Right);
         undo=Btn("Cofnij",Undo);Add(top,undo,Dock.Right);
-        Add(top,Btn("Odśwież",()=>{icons.Clear();Refresh(true);}),Dock.Right);
+        var refresh=Btn("↻",()=>Refresh(true));refresh.ToolTip="Odśwież (F5)";Add(top,refresh,Dock.Right);
         var box=new Grid();
         var hint=Label("Szukaj ikon lub grup…",14,muted);
         search.Background=Brushes.Transparent;search.Foreground=Brushes.White;search.CaretBrush=Brushes.White;
@@ -116,14 +117,17 @@ partial class Board : Window {
         var debounce=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(130)};
         debounce.Tick+=(_,_)=>{debounce.Stop();if(!closing)Draw();};
         search.TextChanged+=(_,_)=>{
-            filter=search.Text.Trim();hint.Visibility=filter==""?Visibility.Visible:Visibility.Hidden;scroll.ScrollToTop();
+            filter=search.Text.Trim();SelectionChanged();hint.Visibility=filter==""?Visibility.Visible:Visibility.Hidden;scroll.ScrollToTop();
             debounce.Stop();if(filter==""||testing)Draw();else debounce.Start();
         };
         top.Children.Add(new Border{Background=B("#203248"),CornerRadius=new CornerRadius(10),Padding=new Thickness(14,4,14,4),Child=box,MaxWidth=440,HorizontalAlignment=System.Windows.HorizontalAlignment.Left,Width=185});
-        Add(root,new Border{Background=B("#CE0C192B"),Child=top,Margin=new Thickness(0,0,0,7)},Dock.Top);
+        top.LastChildFill=false;
+        var header=new Viewbox{Child=top,StretchDirection=StretchDirection.DownOnly,HorizontalAlignment=System.Windows.HorizontalAlignment.Left};
+        Add(root,new Border{Background=B("#CE0C192B"),Child=header,Margin=new Thickness(0,0,0,7)},Dock.Top);
         var bottom=new DockPanel{Margin=new Thickness(26,6,26,8)};
         Add(bottom,MakeClock(),Dock.Right);
         Add(bottom,stats,Dock.Left);
+        selectionButton=Btn("",PreviewSelection);selectionButton.VerticalAlignment=VerticalAlignment.Center;selectionButton.Visibility=Visibility.Collapsed;Add(bottom,selectionButton,Dock.Left);
         var explorer=Btn("Otwórz folder pulpitu",()=>{try{Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"shell:Desktop");}catch(Exception e){Error(e);}});
         explorer.VerticalAlignment=VerticalAlignment.Center;explorer.Padding=new Thickness(10,9,10,9);explorer.Margin=new Thickness(14,0,14,0);
         Add(bottom,explorer,Dock.Left);
@@ -132,49 +136,54 @@ partial class Board : Window {
         scroll.Margin=new Thickness(16,0,12,0);scroll.Content=columns;root.Children.Add(scroll);
         Content=root;
         root.SizeChanged+=(_,_)=>PaintWallpaper();
-        LocationChanged+=(_,_)=>{if(IsVisible&&host==null&&Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).DeviceName!=screenName)SyncWallpaper();};
+        LocationChanged+=(_,_)=>{if(initialized&&IsVisible&&host==null&&Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).DeviceName!=screenName)SyncWallpaper();};
         scroll.SizeChanged+=(_,_)=>Draw();
-        root.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){selected.Clear();search.Clear();Draw();other?.Draw();primary?.Draw();}if(e.Key==Key.F5)Refresh(true);};
+        root.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){selected.Clear();search.Clear();SelectionChanged();}if(e.Key==Key.F5)Refresh(true);if(e.Key==Key.F8)Presentation();if(!search.IsKeyboardFocusWithin&&Keyboard.Modifiers==ModifierKeys.Control){if(e.Key==Key.Z)Undo();if(e.Key==Key.Y)Redo();}};
         Closed+=(_,_)=>{closing=true;foreach(var watcher in watchers)watcher.Dispose();poll.Stop();StopSecond();tray?.Dispose();host?.Dispose();};
-        if(!secondary)Refresh(true);
+        if(testing)Refresh(true);
+        else if(!secondary)Loaded+=(_,_)=>{if(!initialized){initialized=true;Refresh(true);}};
         poll.Tick+=(_,_)=>Tick();
         if(!test){WatchFolders();poll.Start();}
     }
     async void Refresh(bool force) {
         try {
             if(secondary){primary.Refresh(force);return;}
-            SyncWallpaper(force);other?.SyncWallpaper(force);if(force){ClearImages();other?.ClearImages();}
-            if(reading)return;
+            SyncWallpaper(force);other?.SyncWallpaper(force);
+            if(reading){refreshPending|=force;return;}
             reading=true;
             List<Entry> next;
             var oldWarning=Layout.Warning;
-            try{next=testing?new List<Entry>():await System.Threading.Tasks.Task.Run(()=>Layout.Read(roots));}
-            finally{reading=false;}
+            try{next=testing?items.ToList():await System.Threading.Tasks.Task.Run(()=>Layout.Read(roots));}
+            finally{reading=false;if(refreshPending&&!closing){refreshPending=false;_ = Dispatcher.BeginInvoke(()=>Refresh(true));}}
             if(closing)return;
+            if(force){ClearImages();other?.ClearImages();}
+            int known=model.Ids.Count;
+            model.Remember(next);
+            if(!testing&&!model.ReadOnly&&model.Ids.Count!=known&&File.Exists(data)){
+                try{model.Save(data);}catch(Exception ex){if(force)Error(ex);}
+            }
             force|=oldWarning!=Layout.Warning;
             if(force||!items.SequenceEqual(next)){
                 foreach(var e in items.Except(next)){icons.Remove(e.Path);tiles.Remove(e);other?.icons.Remove(e.Path);other?.tiles.Remove(e);selected.Remove(e.Path);}
-                items=next;Draw();other?.Draw();
+                items=next;Draw();other?.Draw();if(!testing){LoadIcons(items);other?.LoadIcons(items);}
             }
-        }catch(Exception e){if(force)Error(e);}
+        }catch(Exception e){if(force)Error(e);else stats.Text="Nie udało się odświeżyć pulpitu. Naciśnij F5.";}
     }
     void Change(Action<Layout> edit) {
         try {
-            var next=Layout.Parse(model.Json());edit(next);if(next.Json()!=model.Json())Apply(next);
+            if(presenting)return;var next=Layout.Parse(model.Json());edit(next);if(next.Json()!=model.Json())Apply(next);
         }catch(Exception e){Error(e);}
     }
     void Apply(Layout next){
         try{
-            next.Save(data);history.Add(model.Json());if(history.Count>50)history.RemoveAt(0);
+            session.Persist(next);future.Clear();history.Add(model.Json());if(history.Count>50)history.RemoveAt(0);
             model=next;Changed();
         }catch(Exception e){Error(e);}
     }
     void Changed(){
-        selected.Clear();search.Clear();SyncScreens();
-    }
-    void Undo() {
-        if(history.Count==0)return;
-        try{var prev=Layout.Parse(history[^1]);prev.Save(data);history.RemoveAt(history.Count-1);model=prev;Changed();}catch(Exception e){Error(e);}
+        var owner=primary??this;
+        owner.selected.Clear();owner.other?.selected.Clear();
+        search.Clear();SyncScreens();
     }
     string Ask(string title,string initial) {
         var w=new Window{Title=title,Width=430,Height=205,ResizeMode=ResizeMode.NoResize,Background=B("#122138"),Topmost=true,
@@ -210,9 +219,10 @@ partial class Board : Window {
         try{Process.Start(new ProcessStartInfo(item.Path){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(item.Path)});}
         catch(Exception ex){Error(ex);}
     }
-    static HashSet<string> selected=new(StringComparer.OrdinalIgnoreCase);
-    Entry[] Chosen(Entry one=null)=>one!=null&&!selected.Contains(one.Path)?new[]{one}:items.Where(e=>selected.Contains(e.Path)).ToArray();
-    void MoveIcons(Entry e,string g)=>Change(m=>{foreach(var x in Chosen(e))m.Assign(x.Path,g);m.Folded.Remove(g);});
+    HashSet<string> selected=new(StringComparer.OrdinalIgnoreCase);
+    Entry[] Chosen(Entry one=null)=>one!=null&&!selected.Contains(one.Path)?new[]{one}:displayed.Where(e=>selected.Contains(e.Path)&&Match(e)).ToArray();
+    void MoveIcons(Entry e,string g)=>MoveIcons(Chosen(e),g);
+    void MoveIcons(Entry[] set,string g)=>Change(m=>{foreach(var x in set){m.Assign(x.Path,g);if(x.Id!=null)m.Ids[x.Path]=x.Id;}m.Folded.Remove(g);});
     List<Entry> displayed=new();
     Entry anchor;
     void DropOn(Border b,Action<Entry> action,Entry skip=null) {
@@ -230,7 +240,7 @@ partial class Board : Window {
         };
     }
     Dictionary<Entry,Border> tiles=new();
-    void ClearImages(){tiles.Clear();icons.Clear();}
+    void ClearImages(){cards.Clear();tiles.Clear();icons.Clear();iconRequest++;}
     Border Tile(Entry entry,double width) {
         if(tiles.TryGetValue(entry,out var cached)){
             if(cached.Parent is WrapPanel parent)parent.Children.Remove(cached);
@@ -239,7 +249,7 @@ partial class Board : Window {
         }
         displayed.Add(entry);
         var stack=new StackPanel();
-        if(!icons.TryGetValue(entry.Path,out var img))icons[entry.Path]=img=Shell.Icon(entry.Path);
+        if(!icons.TryGetValue(entry.Path,out var img)&&testing)icons[entry.Path]=img=Shell.Icon(entry.Path);
         if(img!=null)stack.Children.Add(new Image{Source=img,Width=34,Height=34,Margin=new Thickness(0,0,0,5)});
         else stack.Children.Add(Label("◈",26,mint));
         var name=Label(entry.Name,12.5);
@@ -262,24 +272,29 @@ partial class Board : Window {
                 if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)&&i>=0){
                     for(int k=Math.Min(i,j);k<=Math.Max(i,j);k++)selected.Add(displayed[k].Path);
                 }else{if(!selected.Add(entry.Path))selected.Remove(entry.Path);anchor=entry;}
-                start=null;e.Handled=true;Draw();return;
+                start=null;e.Handled=true;SelectionChanged();return;
             }
             anchor=entry;
             if(e.ClickCount==2){start=null;Open(entry);}else start=e.GetPosition(b);
         };
-        b.MouseLeftButtonUp+=(_,_)=>{if(start!=null&&selected.Count>0&&!selected.Contains(entry.Path)){selected.Clear();Draw();primary?.Draw();other?.Draw();}start=null;};
+        b.MouseLeftButtonUp+=(_,_)=>{if(start!=null&&selected.Count>0&&!selected.Contains(entry.Path)){selected.Clear();SelectionChanged();}start=null;};
         b.MouseMove+=(_,e)=>{
             if(e.LeftButton==MouseButtonState.Released)start=null;
-            if(start.HasValue&&(e.GetPosition(b)-start.Value).Length>6) {
+            if(!presenting&&start.HasValue&&(e.GetPosition(b)-start.Value).Length>6) {
                 start=null;DragDrop.DoDragDrop(b,new DataObject(typeof(Entry),entry),DragDropEffects.Move);
                 b.Background=Brushes.Transparent;
             }
         };
-        DropOn(b,x=>Pair(x,entry),entry);
+        if(presenting)b.ToolTip=null;else DropOn(b,x=>Pair(x,entry),entry);
         tiles[entry]=b;return b;
     }
+    record GroupView(Border Element,List<Entry> Items,double Width,bool Folded,bool Starred,bool Presenting,int Opacity);
+    Dictionary<string,GroupView> cards=new();
     void Draw() {
         if(scroll.ActualWidth<100)return;
+        if(secondary&&!primary.testing&&items.Count>0&&icons.Count==0&&iconRequest==0)LoadIcons(items);
+        var previous=cards;
+        cards=new();
         loosePanel=null;displayed.Clear();columns.Children.Clear();columns.ColumnDefinitions.Clear();
         var width=scroll.ActualWidth-22;
         int count=Math.Max(1,(int)(width/385));
@@ -294,27 +309,38 @@ partial class Board : Window {
         bool Match(string s)=>s.Contains(filter,StringComparison.CurrentCultureIgnoreCase);
         var grouped=items.GroupBy(model.Category).ToDictionary(x=>x.Key,x=>x.ToList());
         foreach(var g in model.Sorted()) {
-            if(!OnThisScreen(g))continue;
+            if(!OnThisScreen(g)||presenting&&(model.PrivateGroups.Count==0||model.PrivateGroups.Contains(g)))continue;
             bool custom=model.Groups.Contains(g);
             var set=grouped.GetValueOrDefault(g,new List<Entry>()).Where(x=>Match(g)||Match(x.Name)).ToList();
             if(set.Count==0&&(!custom||!Match(g)))continue;
             shown+=set.Count;groups++;
             int col=Array.IndexOf(heights,heights.Min());
             heights[col]+=72+Math.Max(1,Math.Ceiling((double)set.Count/per))*89;
+            bool folded=model.Folded.Contains(g)&&filter=="";
+            bool starred=model.Stars.Contains(g);
+            if(previous.TryGetValue(g,out var saved)&&saved.Items.SequenceEqual(set)&&saved.Width==cell&&saved.Folded==folded&&
+               saved.Starred==starred&&saved.Presenting==presenting&&saved.Opacity==model.Opacity){
+                if(saved.Element.Parent is StackPanel owner)owner.Children.Remove(saved.Element);
+                cards[g]=saved;lists[col].Children.Add(saved.Element);
+                if(g==Layout.Loose)loosePanel=saved.Element;
+                if(!folded)displayed.AddRange(set);else heights[col]-=Math.Max(1,Math.Ceiling((double)set.Count/per))*89;
+                continue;
+            }
             var panel=new StackPanel();
             var card=new Border{Child=panel,Padding=new Thickness(10,10,10,9),Margin=new Thickness(7),
                 BorderBrush=B(custom?"#397770":"#293D55"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),Background=B($"#{model.Opacity*255/100:X2}102037")};
+            cards[g]=new(card,set,cell,folded,starred,presenting,model.Opacity);
             if(g==Layout.Loose)loosePanel=card;
             var head=new DockPanel{Height=32,Margin=new Thickness(6,0,4,6)};
             var colors=new[]{"#FFD693",mint,"#A7BEFF","#FFD28B","#79D2FF","#F0AECC","#CAA9FF","#72E4D8","#A2D8AF","#FFD28B",muted};
             var color=custom?mint:colors[Array.IndexOf(Layout.Categories,g)];
             var mark=new Border{Width=4,Height=17,CornerRadius=new CornerRadius(2),Background=B(color),Margin=new Thickness(0,0,10,0)};
             Add(head,mark,Dock.Left);
-            if(custom)DropOn(card,x=>MoveIcons(x,g));
-            Button opts=null;opts=Btn("•••",()=>GroupMenu(opts,g));opts.Padding=new Thickness(8,3,8,3);opts.ToolTip="Opcje grupy";Add(head,opts,Dock.Right);
-            bool folded=model.Folded.Contains(g)&&filter=="";
+            if(custom&&!presenting)DropOn(card,x=>MoveIcons(x,g));
+            Button opts=null;opts=Btn("•••",()=>GroupMenu(opts,g));opts.Padding=new Thickness(8,3,8,3);opts.ToolTip="Opcje grupy";opts.Visibility=presenting?Visibility.Collapsed:Visibility.Visible;Add(head,opts,Dock.Right);
+
             var collapse=Btn(folded?"＋":"−",()=>Change(m=>Flip(m.Folded,g)));
-            collapse.Padding=new Thickness(7,3,7,3);collapse.ToolTip=folded?"Rozwiń":"Zwiń";Add(head,collapse,Dock.Right);
+            collapse.IsEnabled=!presenting;collapse.Padding=new Thickness(7,3,7,3);collapse.ToolTip=folded?"Rozwiń":"Zwiń";Add(head,collapse,Dock.Right);
             Add(head,Label("  "+set.Count+"  ",13,muted),Dock.Right);
             var title=Label((model.Stars.Contains(g)?"★ ":"")+g,16,color,true);
             title.ToolTip=g+" • przeciągnij na nagłówek innej grupy";
@@ -322,11 +348,11 @@ partial class Board : Window {
             title.MouseLeftButtonDown+=(_,e)=>from=e.GetPosition(title);
             title.MouseMove+=(_,e)=>{
                 if(e.LeftButton==MouseButtonState.Released)from=null;
-                if(from.HasValue&&(from.Value-e.GetPosition(title)).Length>6){
+                if(!presenting&&from.HasValue&&(from.Value-e.GetPosition(title)).Length>6){
                     from=null;DragDrop.DoDragDrop(title,new DataObject("PulpitPlus.Group",g),DragDropEffects.Move);
                 }
             };
-            head.AllowDrop=true;
+            head.AllowDrop=!presenting;
             head.DragOver+=(_,e)=>{
                 if(e.Data.GetData("PulpitPlus.Group") is string name){
                     e.Effects=name!=g&&model.Sorted().Contains(name)?DragDropEffects.Move:DragDropEffects.None;e.Handled=true;
@@ -348,8 +374,12 @@ partial class Board : Window {
             panel.Children.Add(wrap);lists[col].Children.Add(card);
         }
         if(groups==0)lists[0].Children.Add(Label("Brak pasujących ikon",18,muted));
-        stats.Text=$"Ikony  {shown} / {items.Count}   •   Grupy  {groups}"+(selected.Count>0?"   •   Wybrano "+selected.Count:"")+(Layout.Warning==null?"":"   •   "+Layout.Warning);
-        undo.IsEnabled=history.Count>0;undo.Opacity=undo.IsEnabled?1:.45;
+        createButton.IsEnabled=shortcutButton.IsEnabled=!presenting;
+        settingsButton.Content=presenting?"Zakończ pokaz":"Opcje";
+        summary=presenting?"Tryb prezentacji":$"Ikony  {shown} / {items.Count}   •   Grupy  {groups}"+(Layout.Warning==null?"":"   •   "+Layout.Warning);
+        SelectionChanged();
+        redo.IsEnabled=future.Count>0&&!presenting;redo.Opacity=redo.IsEnabled?1:.45;
+        undo.IsEnabled=history.Count>0&&!presenting;undo.Opacity=undo.IsEnabled?1:.45;
     }
     void Toggle() {
         if(secondary){primary.Detach();return;}
@@ -367,11 +397,11 @@ partial class Board : Window {
     void Detach() {
         StopSecond();target=null;var h=host;host=null;
         if(h!=null&&!h.IsDisposed){h.RootVisual=null;h.Dispose();}
-        tray?.Dispose();tray=null;Content=root;mode.Content="Przypnij do pulpitu";if(WindowState==WindowState.Minimized)WindowState=WindowState.Maximized;Show();Activate();SyncWallpaper(true);Draw();
+        ShowActivated=true;tray?.Dispose();tray=null;Content=root;mode.Content="Przypnij do pulpitu";if(WindowState==WindowState.Minimized)WindowState=WindowState.Maximized;Show();Activate();SyncWallpaper(true);Draw();
     }
     [STAThread] static int Main(string[] args) {
-        if(args.Contains("--enable-autostart")){
-            try{Login.Set(true);return 0;}catch(Exception ex){Error(ex);return 1;}
+        if(args.Contains("--enable-autostart")||args.Contains("--disable-autostart")){
+            try{Login.Set(args.Contains("--enable-autostart"));return 0;}catch(Exception ex){Error(ex);return 1;}
         }
         bool test=args.Contains("--test");
         using var mutex=new System.Threading.Mutex(true,test?"PulpitPlusTest":"PulpitPlusMain",out bool first);
@@ -383,11 +413,11 @@ partial class Board : Window {
                 w.ShowActivated=false;w.WindowState=WindowState.Minimized;w.Loaded+=(_,_)=>w.AutoPin();
             }
             if(test) {
-                if(args.Contains("--minimized"))w.WindowState=WindowState.Minimized;
+                if(args.Contains("--minimized")){w.ShowActivated=false;w.WindowState=WindowState.Minimized;}
                 w.ShowInTaskbar=false;w.Left=-9000;w.Top=-9000;w.WindowStartupLocation=WindowStartupLocation.Manual;
                 w.Loaded+=(_,_)=>w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>w.Test(args)));
             }
             app.Run(w);return 0;
-        }catch(Exception e){if(test)File.WriteAllText("test-error.txt",e.ToString());else Error(e);return 1;}
+        }catch(Exception e){if(test)File.WriteAllText(File.Exists("test-error.txt")?"test-error-"+Guid.NewGuid()+".txt":"test-error.txt",e.ToString());else Error(e);return 1;}
     }
 }

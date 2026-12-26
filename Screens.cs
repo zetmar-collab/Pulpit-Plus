@@ -20,15 +20,18 @@ partial class Board {
         if(old.host!=null&&!old.host.IsDisposed)old.host.RootVisual=null;
         old.Close();
     }
+    DateTime retryAfter;
+    int failures;
     void SyncScreens(){
         if(secondary){primary.SyncScreens();return;}
         var second=model.Dual&&host!=null?Forms.Screen.AllScreens.FirstOrDefault(x=>!x.Primary):null;
         if(other!=null&&(second==null||other.host.IsDisposed||!Shell.IsWindowVisible(other.host.Handle)||second.DeviceName!=other.target.DeviceName||second.WorkingArea!=other.attachedArea))StopSecond();
-        if(second!=null&&other==null){
+        if(second==null){failures=0;retryAfter=default;}
+        if(second!=null&&other==null&&DateTime.UtcNow>=retryAfter){
             try{
                 other=new Board(true,this);
-                other.AttachScreen(second);
-            }catch(Exception e){StopSecond();Error(e);}
+                other.AttachScreen(second);failures=0;retryAfter=default;
+            }catch(Exception e){StopSecond();failures++;retryAfter=DateTime.UtcNow.AddSeconds(Math.Min(300,10*Math.Pow(2,failures)));if(failures==1)Error(e);}
         }
         Draw();other?.Draw();
     }
@@ -38,7 +41,7 @@ partial class Board {
             else if(target.DeviceName!=Forms.Screen.PrimaryScreen.DeviceName||attachedArea!=Forms.Screen.PrimaryScreen.WorkingArea){Detach();Toggle();}
             else{
                 var screen=model.Dual?Forms.Screen.AllScreens.FirstOrDefault(x=>!x.Primary):null;
-                if((screen!=null)!=(other!=null)||other!=null&&(other.host.IsDisposed||screen.DeviceName!=other.target.DeviceName||screen.WorkingArea!=other.attachedArea))SyncScreens();
+                if((screen!=null&&other==null&&DateTime.UtcNow>=retryAfter)||(screen==null&&other!=null)||other!=null&&(other.host.IsDisposed||!Shell.IsWindowVisible(other.host.Handle)||screen.DeviceName!=other.target.DeviceName||screen.WorkingArea!=other.attachedArea))SyncScreens();
             }
         }
         Refresh(false);
