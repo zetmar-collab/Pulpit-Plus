@@ -118,13 +118,13 @@ partial class Layout {
         Groups.Insert(0,name);
         foreach(var e in icons.Where(e=>e.Source==null)){Assign(e.Path,name);if(e.Id!=null)Ids[e.Path]=e.Id;}
     }
-    public const int FolderLimit=200;
+    public const int FolderLimit=200,FolderGroupLimit=20;
     public static List<Entry> ReadFolders(IDictionary<string,string> folders){
         var list=new List<Entry>();
         foreach(var (group,folder) in folders){
             try{
                 if(!Directory.Exists(folder))continue;
-                list.AddRange(Read(false,folder).Take(FolderLimit).Select(e=>e with{Source=group}));
+                list.AddRange(Read(false,FolderLimit,folder).Select(e=>e with{Source=group}));
             }catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException){}
         }
         return list;
@@ -148,7 +148,7 @@ partial class Layout {
     public static Layout Import(string json,string[] roots){
         var layout=Parse(json).Relocated(Tokens,roots);
         // Obcy plik nie może kazać programowi łączyć się z serwerem w sieci.
-        foreach(var key in layout.Folders.Where(f=>!LocalFolder(f.Value)).Select(f=>f.Key).ToList())
+        foreach(var key in layout.Folders.Where(f=>!LocalFolder(f.Value)||File.Exists(f.Value)).Select(f=>f.Key).ToList())
             layout.Folders.Remove(key);
         return layout;
     }
@@ -180,16 +180,19 @@ partial class Layout {
     }
     public static string Warning;
     public static List<Entry> Read(params string[] roots) {
-        Warning=null;return Read(true,roots);
+        Warning=null;return Read(true,int.MaxValue,roots);
     }
-    static List<Entry> Read(bool warn,params string[] roots) {
+    // limit działa w trakcie wyliczania, zanim program otworzy kolejne pliki.
+    static List<Entry> Read(bool warn,int limit,params string[] roots) {
         var list=new List<Entry>();
         foreach(var root in roots.Distinct(StringComparer.OrdinalIgnoreCase)) {
             if(!Directory.Exists(root)) continue;
             string[] paths;
-            try{paths=Directory.GetFileSystemEntries(root);}
+            // Przy limicie przeglądamy najwyżej dziesięć razy tyle wpisów (ukryte też się liczą).
+            try{paths=limit==int.MaxValue?Directory.GetFileSystemEntries(root):Directory.EnumerateFileSystemEntries(root).Take(limit*10).ToArray();}
             catch(Exception e) when(e is IOException or UnauthorizedAccessException){if(warn)Warning="Brak dostępu do części pulpitu";continue;}
             foreach(var p in paths) {
+                if(list.Count>=limit)break;
                 try {
                     var a=File.GetAttributes(p);
                     if((a&(FileAttributes.Hidden|FileAttributes.System))!=0) continue;
@@ -230,7 +233,7 @@ partial class Layout {
         }
         var names=new HashSet<string>(Categories,StringComparer.OrdinalIgnoreCase);
         foreach(var g in m.Groups)if(string.IsNullOrWhiteSpace(g)||g.Length>45||!names.Add(g))throw new InvalidDataException();
-        if(m.Folders.Any(x=>!m.Groups.Contains(x.Key)||string.IsNullOrWhiteSpace(x.Value)))throw new InvalidDataException();
+        if(m.Folders.Count>FolderGroupLimit||m.Folders.Any(x=>!m.Groups.Contains(x.Key)||string.IsNullOrWhiteSpace(x.Value)))throw new InvalidDataException();
         var valid=m.Groups.Concat(Categories).ToHashSet();
         foreach(var list in new[]{m.Order,m.Folded,m.Second,m.Stars,m.PrivateGroups})
             if(list==null||list.Any(x=>!valid.Contains(x))||list.Count!=list.Distinct().Count())throw new InvalidDataException();

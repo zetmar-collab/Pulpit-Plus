@@ -126,7 +126,9 @@ partial class Board {
         Option(menu,"Przesuń wcześniej",()=>Move(-1));Option(menu,"Przesuń później",()=>Move(1));
         Option(menu,model.Second.Contains(g)?"Na główny monitor":"Na drugi monitor",()=>Change(m=>{Flip(m.Second,g);if(m.Second.Contains(g))m.Dual=true;}));
         if(model.Groups.Contains(g)){
-            if(model.Folders.TryGetValue(g,out var folder))Option(menu,"Otwórz folder",()=>Open(new Entry(folder,g,"Foldery")));
+            if(model.Folders.TryGetValue(g,out var folder))Option(menu,"Otwórz folder",()=>{
+                try{Open(new Entry(FolderTarget(folder),g,"Foldery"));}catch(IOException e){Error(e);}
+            });
             else Option(menu,"Nowy skrót w grupie…",()=>ShortcutDialog(g));
             Option(menu,"Zmień nazwę",()=>Rename(g));Option(menu,"Usuń grupę",()=>Delete(g));
         }

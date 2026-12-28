@@ -1,4 +1,4 @@
-PULPIT PLUS 2.4.0  |  WINDOWS x64
+PULPIT PLUS 2.4.1  |  WINDOWS x64
 
 Autostart możesz włączyć dla bieżącego konta. Po zalogowaniu
 aplikacja czeka na pulpit Windows i przypina panel. Opcje → Autostart Windows

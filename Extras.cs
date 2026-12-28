@@ -20,8 +20,14 @@ partial class Board {
             CompareCopy(imported,Path.GetFileName(picker.FileName));
         }catch(Exception e){Error(e);}
     }
+    // Ścieżka pochodzi z układu (także z importu). Ukośnik na końcu nie pozwala uruchomić pliku.
+    static string FolderTarget(string folder){
+        if(!Directory.Exists(folder))throw new IOException("Folder jest niedostępny: "+folder);
+        return Path.EndsInDirectorySeparator(folder)?folder:folder+"\\";
+    }
     void AddFolderGroup(string name,string folder){
         folder=Path.TrimEndingDirectorySeparator(folder);
+        if(model.Folders.Count>=Layout.FolderGroupLimit)throw new IOException("Można dodać najwyżej "+Layout.FolderGroupLimit+" grup z folderów.");
         if(roots.Any(r=>folder.Equals(r,StringComparison.OrdinalIgnoreCase)))throw new IOException("Pulpit jest już pokazywany. Wybierz inny folder.");
         Change(m=>{m.Create(name);m.Folders[name]=folder;m.Order.Insert(0,name);});
         Refresh(true);

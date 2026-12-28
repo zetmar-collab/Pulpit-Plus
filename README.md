@@ -1,12 +1,12 @@
-# Pulpit Plus 2.4.0
+# Pulpit Plus 2.4.1
 
 Pulpit Plus porządkuje ikony pulpitu Windows w grupach. Przeciągnij jedną ikonę na drugą, nadaj grupie nazwę i przypnij panel do pulpitu. Pliki pozostają w swoich folderach.
 
-**[Wydanie 2.4.0 — pobierz instalator dla Windows 10 i 11 x64](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.0/Pulpit-Plus-2.4.0-Setup-x64.exe)** · [Wydania](https://github.com/zetmar-collab/Pulpit-Plus/releases) · [Instrukcja](Program/Instrukcja.txt)
+**[Wydanie 2.4.1 — pobierz instalator dla Windows 10 i 11 x64](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.1/Pulpit-Plus-2.4.1-Setup-x64.exe)** · [Wydania](https://github.com/zetmar-collab/Pulpit-Plus/releases) · [Instrukcja](Program/Instrukcja.txt)
 
 Instalator działa bez internetu i zawiera środowisko .NET. Instaluje program dla bieżącego użytkownika. Możesz wyłączyć domyślnie zaznaczony autostart podczas instalacji lub w menu **Opcje**. Instalator nie ma podpisu cyfrowego. Sumę SHA-256 znajdziesz przy wydaniu.
 
-[EXE 2.4.0 bez instalacji](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.0/Pulpit-Plus-2.4.0-x64.exe) · [ZIP z instrukcją](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.0/Pulpit-Plus-2.4.0-x64.zip) — obie wersje wymagają .NET Desktop Runtime 10 x64.
+[EXE 2.4.1 bez instalacji](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.1/Pulpit-Plus-2.4.1-x64.exe) · [ZIP z instrukcją](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.1/Pulpit-Plus-2.4.1-x64.zip) — obie wersje wymagają .NET Desktop Runtime 10 x64.
 
 ## Nowości w wersji 2.4
 
@@ -20,6 +20,7 @@ Instalator działa bez internetu i zawiera środowisko .NET. Instaluje program d
 - **Wygląd**: trzy rozmiary ikon i jasny motyw.
 - Poprawki: przypisania nie giną po zapisie ani zmianie nazwy pliku, panel przypina się ponownie po restarcie Eksploratora, działają skróty z nazwami i domenami w Unicode, poprawiono rotację kopii.
 - Aplikacja korzysta z .NET 10.
+- 2.4.1: „Otwórz folder” otwiera tylko katalogi, a grupy z folderów mają limit odczytu i liczby grup.
 
 Układ zapisany w 2.4 zawiera nowe pola. Wersja 2.3 je pominie i usunie przy zapisie, więc przed powrotem zrób eksport.
 
@@ -82,9 +83,9 @@ Instalator zawiera
 Do zbudowania instalatora potrzebny jest kompilator Inno Setup 6 z polskim językiem.
 
     dotnet publish -c Release -r win-x64 --self-contained true -p:DebugType=None -o .\bin\SetupPayload
-    & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DProductVersion=2.4.0 PulpitPlus.iss
+    & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DProductVersion=2.4.1 PulpitPlus.iss
 
-Plik wynikowy to Pulpit-Plus-2.4.0-Setup-x64.exe. Przed instalacją zamknij
+Plik wynikowy to Pulpit-Plus-2.4.1-Setup-x64.exe. Przed instalacją zamknij
 uruchomioną wersję z menu ikony obok zegara. Instalacja standardowa aktualizuje
 skrót menu Start i zgodnie z wyborem użytkownika konfiguruje autostart.
 

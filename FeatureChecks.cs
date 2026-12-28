@@ -46,6 +46,21 @@ partial class Board {
             var back=Layout.Import(m.Json(),roots);
             return back.Folders.Values.OrderBy(x=>x,StringComparer.Ordinal).SequenceEqual(new[]{@"D:\Dane","E:/Zdjecia"});
         });
+        Check("folder group opens only directories",()=>{
+            var dir=Folder("otwieranie");var program=Write(dir,"program.exe");
+            bool refused=Throws(()=>FolderTarget(program))&&Throws(()=>FolderTarget(Path.Combine(dir,"brak")));
+            var m=new Layout();m.Create("Plik");m.Folders["Plik"]=program;m.Create("Folder");m.Folders["Folder"]=dir;
+            var back=Layout.Import(m.Json(),roots);
+            return refused&&FolderTarget(dir)==dir+"\\"&&back.Folders.Keys.SequenceEqual(new[]{"Folder"});
+        });
+        Check("folder groups are capped",()=>{
+            var dir=Folder("duzy");for(int i=0;i<230;i++)Write(dir,"p"+i+".txt");
+            var m=new Layout();
+            for(int i=0;i<=20;i++){m.Create("G"+i);m.Folders["G"+i]=dir;}
+            try{Layout.Parse(m.Json());return false;}catch(InvalidDataException){}
+            m.Delete("G0");Layout.Parse(m.Json());
+            return Layout.ReadFolders(new Dictionary<string,string>{{"G",dir}}).Count==200;
+        });
         Check("old layout gets defaults, bad icon size is rejected",()=>{
             var old=Layout.Parse("{\"Groups\":[],\"Links\":{}}");
             var bad=new Layout{IconSize=7}.Json();
