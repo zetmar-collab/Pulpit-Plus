@@ -20,6 +20,18 @@ partial class Board {
         if(old.host!=null&&!old.host.IsDisposed)old.host.RootVisual=null;
         old.Close();
     }
+    bool repin;
+    int ticks;
+    // Zwalnia przypięty panel bez pokazywania okna.
+    void Unpin(){
+        StopSecond();target=null;var h=host;host=null;
+        if(h!=null&&!h.IsDisposed){h.RootVisual=null;h.Dispose();}
+    }
+    void TryPin(){
+        if(!Shell.Ready())return;
+        try{AttachScreen(Forms.Screen.PrimaryScreen);repin=false;SyncScreens();}
+        catch(Exception e){System.Diagnostics.Debug.WriteLine(e);Unpin();}
+    }
     DateTime retryAfter;
     int failures;
     void SyncScreens(){
@@ -37,13 +49,16 @@ partial class Board {
     }
     void Tick(){
         if(host!=null){
-            if(host.IsDisposed||!Shell.IsWindowVisible(host.Handle))Detach();
-            else if(target.DeviceName!=Forms.Screen.PrimaryScreen.DeviceName||attachedArea!=Forms.Screen.PrimaryScreen.WorkingArea){Detach();Toggle();}
+            // Restart Eksploratora albo zmiana obszaru roboczego: przypinamy ponownie zamiast pokazywać okno.
+            if(host.IsDisposed||!Shell.IsWindowVisible(host.Handle)||
+               target.DeviceName!=Forms.Screen.PrimaryScreen.DeviceName||attachedArea!=Forms.Screen.PrimaryScreen.WorkingArea){Unpin();repin=true;}
             else{
                 var screen=model.Dual?Forms.Screen.AllScreens.FirstOrDefault(x=>!x.Primary):null;
                 if((screen!=null&&other==null&&DateTime.UtcNow>=retryAfter)||(screen==null&&other!=null)||other!=null&&(other.host.IsDisposed||!Shell.IsWindowVisible(other.host.Handle)||screen.DeviceName!=other.target.DeviceName||screen.WorkingArea!=other.attachedArea))SyncScreens();
             }
         }
+        if(repin&&host==null)TryPin();
+        if(++ticks%6==0){SyncWallpaper();other?.SyncWallpaper();}
         Refresh(false);
     }
 }

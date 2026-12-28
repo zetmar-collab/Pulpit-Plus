@@ -10,6 +10,7 @@ using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32;
 using Forms=System.Windows.Forms;
 using static System.Windows.HorizontalAlignment;
 
@@ -26,12 +27,6 @@ partial class Board : Window {
     Forms.NotifyIcon tray;
     DispatcherTimer poll=new(){Interval=TimeSpan.FromSeconds(5)};
     string filter="";
-    static Dictionary<string,Brush> palette=new();
-    static Brush B(string hex) {
-        if(palette.TryGetValue(hex,out var brush))return brush;
-        brush=(Brush)new BrushConverter().ConvertFromString(hex);brush.Freeze();
-        return palette[hex]=brush;
-    }
     const string mint="#68E3C0",white="#F1F6FF",muted="#A8BBD2";
     static TextBlock Label(string s,double size=14,string color=white,bool bold=false) => new(){
         Text=s,FontSize=size,Foreground=B(color),FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
@@ -50,7 +45,8 @@ partial class Board : Window {
         border.AppendChild(cp);
         b.Template=new ControlTemplate(typeof(Button)){VisualTree=border};
         b.MouseEnter+=(_,_)=>b.Opacity=.78;
-        b.MouseLeave+=(_,_)=>b.Opacity=1;
+        b.MouseLeave+=(_,_)=>b.Opacity=b.IsEnabled?1:.45;
+        b.IsEnabledChanged+=(_,_)=>b.Opacity=b.IsEnabled?1:.45;
         b.Click+=(_,_)=>click();
         return b;
     }
@@ -79,11 +75,7 @@ partial class Board : Window {
             try{
                 if(!Directory.Exists(folder))continue;
                 var watcher=new FileSystemWatcher(folder){NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName};
-                watcher.Renamed+=(_,e)=>Dispatcher.BeginInvoke(()=>{
-                    if(closing)return;
-                    try{session.Rename(e.OldFullPath,e.FullPath);}catch(Exception ex){Error(ex);}
-                    Refresh(true);
-                });
+                watcher.Renamed+=(_,e)=>Dispatcher.BeginInvoke(()=>{if(!closing)Renamed(e.OldFullPath,e.FullPath);});
                 watcher.EnableRaisingEvents=true;watchers.Add(watcher);
             }catch(Exception e){Debug.WriteLine(e);}
         }
@@ -109,12 +101,21 @@ partial class Board : Window {
         redo=Btn("Ponów",Redo);Add(top,redo,Dock.Right);
         undo=Btn("Cofnij",Undo);Add(top,undo,Dock.Right);
         var refresh=Btn("↻",()=>Refresh(true));refresh.ToolTip="Odśwież (F5)";Add(top,refresh,Dock.Right);
+        var debounce=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(130)};
+        search.PreviewKeyDown+=(_,e)=>{
+            if(e.Key!=Key.Enter&&e.Key!=Key.Down)return;
+            if(filter=="")return;
+            e.Handled=true;
+            if(debounce.IsEnabled){debounce.Stop();Draw();}
+            var first=FirstResult();
+            if(first==null)return;
+            if(e.Key==Key.Enter)Open(first);else if(tiles.TryGetValue(first,out var tile))tile.Focus();
+        };
         var box=new Grid();
         var hint=Label("Szukaj ikon lub grup…",14,muted);
-        search.Background=Brushes.Transparent;search.Foreground=Brushes.White;search.CaretBrush=Brushes.White;
+        search.Background=Brushes.Transparent;search.Foreground=B(white);search.CaretBrush=B(white);
         search.BorderThickness=new Thickness(0);search.FontSize=15;search.VerticalContentAlignment=VerticalAlignment.Center;
         box.Children.Add(hint);box.Children.Add(search);
-        var debounce=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(130)};
         debounce.Tick+=(_,_)=>{debounce.Stop();if(!closing)Draw();};
         search.TextChanged+=(_,_)=>{
             filter=search.Text.Trim();SelectionChanged();hint.Visibility=filter==""?Visibility.Visible:Visibility.Hidden;scroll.ScrollToTop();
@@ -134,6 +135,8 @@ partial class Board : Window {
         var tip=Label("Ctrl lub Shift zaznacza kilka ikon.   •   Esc czyści wybór.",13,muted);
         tip.HorizontalAlignment=System.Windows.HorizontalAlignment.Left;bottom.Children.Add(tip);Add(root,new Border{Background=B("#DE0C192B"),Child=bottom,Margin=new Thickness(0,7,0,0)},Dock.Bottom);
         scroll.Margin=new Thickness(16,0,12,0);scroll.Content=columns;root.Children.Add(scroll);
+        // Przezroczyste tło pozwala upuścić plik także w wolne miejsce.
+        scroll.Background=Brushes.Transparent;AcceptFiles(scroll,null);
         Content=root;
         root.SizeChanged+=(_,_)=>PaintWallpaper();
         LocationChanged+=(_,_)=>{if(initialized&&IsVisible&&host==null&&Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).DeviceName!=screenName)SyncWallpaper();};
@@ -144,22 +147,43 @@ partial class Board : Window {
         else if(!secondary)Loaded+=(_,_)=>{if(!initialized){initialized=true;Refresh(true);}};
         poll.Tick+=(_,_)=>Tick();
         if(!test){WatchFolders();poll.Start();}
+        if(!test&&!secondary){RegisterQuickSearch();WatchSystem();}
+    }
+    void WatchSystem(){
+        UserPreferenceChangedEventHandler changed=(_,e)=>{
+            if(e.Category==UserPreferenceCategory.Desktop)Dispatcher.BeginInvoke(()=>{if(!closing){SyncWallpaper();other?.SyncWallpaper();}});
+        };
+        SystemEvents.UserPreferenceChanged+=changed;
+        Closed+=(_,_)=>SystemEvents.UserPreferenceChanged-=changed;
+    }
+    // Po zapisie przez program plik na chwilę znika; czekamy, zanim uznamy to za zmianę nazwy.
+    void Renamed(string from,string to){
+        var wait=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1.5)};
+        wait.Tick+=(_,_)=>{
+            wait.Stop();
+            if(closing)return;
+            try{session.Rename(from,to);}catch(Exception ex){Error(ex);}
+            Refresh(true);
+        };
+        wait.Start();
     }
     async void Refresh(bool force) {
         try {
             if(secondary){primary.Refresh(force);return;}
-            SyncWallpaper(force);other?.SyncWallpaper(force);
+            if(force){SyncWallpaper(true);other?.SyncWallpaper(true);}
             if(reading){refreshPending|=force;return;}
             reading=true;
             List<Entry> next;
             var oldWarning=Layout.Warning;
-            try{next=testing?items.ToList():await System.Threading.Tasks.Task.Run(()=>Layout.Read(roots));}
+            var folders=new Dictionary<string,string>(model.Folders);
+            try{next=testing?items.Where(e=>e.Source==null).Concat(Layout.ReadFolders(folders)).ToList()
+                :await System.Threading.Tasks.Task.Run(()=>Layout.Read(roots).Concat(Layout.ReadFolders(folders)).ToList());}
             finally{reading=false;if(refreshPending&&!closing){refreshPending=false;_ = Dispatcher.BeginInvoke(()=>Refresh(true));}}
             if(closing)return;
             if(force){ClearImages();other?.ClearImages();}
-            int known=model.Ids.Count;
+            var known=model.Json();
             model.Remember(next);
-            if(!testing&&!model.ReadOnly&&model.Ids.Count!=known&&File.Exists(data)){
+            if(!testing&&!model.ReadOnly&&model.Json()!=known&&File.Exists(data)){
                 try{model.Save(data);}catch(Exception ex){if(force)Error(ex);}
             }
             force|=oldWarning!=Layout.Warning;
@@ -184,14 +208,16 @@ partial class Board : Window {
         var owner=primary??this;
         owner.selected.Clear();owner.other?.selected.Clear();
         search.Clear();SyncScreens();
+        // Po cofnięciu lub zmianie profilu zestaw grup-folderów może być inny.
+        if(!owner.testing)owner.Refresh(false);
     }
-    string Ask(string title,string initial) {
+    string Ask(string title,string initial,int limit=45) {
         var w=new Window{Title=title,Width=430,Height=205,ResizeMode=ResizeMode.NoResize,Background=B("#122138"),Topmost=true,
             WindowStartupLocation=host==null?WindowStartupLocation.CenterOwner:WindowStartupLocation.CenterScreen};
         if(host==null)w.Owner=this;
         var stack=new StackPanel{Margin=new Thickness(22)};
         stack.Children.Add(Label(title,18,white,true));
-        var input=new TextBox{Text=initial,MaxLength=45,FontSize=16,Padding=new Thickness(6),Margin=new Thickness(0,12,0,14)};
+        var input=new TextBox{Text=initial,MaxLength=limit,FontSize=16,Padding=new Thickness(6),Margin=new Thickness(0,12,0,14)};
         stack.Children.Add(input);
         var row=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=Right};
         var cancel=Btn("Anuluj",()=>w.DialogResult=false);cancel.IsCancel=true;row.Children.Add(cancel);
@@ -222,21 +248,24 @@ partial class Board : Window {
     HashSet<string> selected=new(StringComparer.OrdinalIgnoreCase);
     Entry[] Chosen(Entry one=null)=>one!=null&&!selected.Contains(one.Path)?new[]{one}:displayed.Where(e=>selected.Contains(e.Path)&&Match(e)).ToArray();
     void MoveIcons(Entry e,string g)=>MoveIcons(Chosen(e),g);
-    void MoveIcons(Entry[] set,string g)=>Change(m=>{foreach(var x in set){m.Assign(x.Path,g);if(x.Id!=null)m.Ids[x.Path]=x.Id;}m.Folded.Remove(g);});
+    void MoveIcons(Entry[] set,string g)=>Change(m=>{foreach(var x in set.Where(x=>x.Source==null)){m.Assign(x.Path,g);if(x.Id!=null)m.Ids[x.Path]=x.Id;}m.Folded.Remove(g);});
     List<Entry> displayed=new();
     Entry anchor;
     void DropOn(Border b,Action<Entry> action,Entry skip=null) {
         b.AllowDrop=true;
         var original=b.Background;
         b.DragOver+=(_,e)=>{
+            if(e.Data.GetDataPresent(DataFormats.FileDrop))return;
             var x=e.Data.GetData(typeof(Entry)) as Entry;
-            e.Effects=x==null||x==skip?DragDropEffects.None:DragDropEffects.Move;
+            e.Effects=x==null||x==skip||x.Source!=null?DragDropEffects.None:DragDropEffects.Move;
             if(e.Effects!=DragDropEffects.None)b.Background=B("#305466");e.Handled=true;
         };
         b.DragLeave+=(_,_)=>b.Background=original;
         b.Drop+=(_,e)=>{
-            b.Background=original;e.Handled=true;
-            if(e.Data.GetData(typeof(Entry)) is Entry x && x!=skip && items.Contains(x))Dispatcher.BeginInvoke(()=>action(x));
+            b.Background=original;
+            if(e.Data.GetDataPresent(DataFormats.FileDrop))return;
+            e.Handled=true;
+            if(e.Data.GetData(typeof(Entry)) is Entry x && x!=skip && x.Source==null && items.Contains(x))Dispatcher.BeginInvoke(()=>action(x));
         };
     }
     Dictionary<Entry,Border> tiles=new();
@@ -250,12 +279,13 @@ partial class Board : Window {
         displayed.Add(entry);
         var stack=new StackPanel();
         if(!icons.TryGetValue(entry.Path,out var img)&&testing)icons[entry.Path]=img=Shell.Icon(entry.Path);
-        if(img!=null)stack.Children.Add(new Image{Source=img,Width=34,Height=34,Margin=new Thickness(0,0,0,5)});
-        else stack.Children.Add(Label("◈",26,mint));
-        var name=Label(entry.Name,12.5);
-        name.TextAlignment=TextAlignment.Center;name.TextWrapping=TextWrapping.Wrap;name.MaxHeight=34;
+        int size=model.IconSize;
+        if(img!=null)stack.Children.Add(new Image{Source=img,Width=size,Height=size,Margin=new Thickness(0,0,0,5)});
+        else stack.Children.Add(Label("◈",size*.75,mint));
+        var name=Label(entry.Name,12.5+(size-34)/11.0);
+        name.TextAlignment=TextAlignment.Center;name.TextWrapping=TextWrapping.Wrap;name.MaxHeight=34+(size-34)/3.0;
         stack.Children.Add(name);
-        var b=new Border{Width=width,Height=89,Padding=new Thickness(4,7,4,0),Background=Brushes.Transparent,Child=stack,
+        var b=new Border{Width=width,Height=TileHeight,Padding=new Thickness(4,7,4,0),Background=Brushes.Transparent,Child=stack,
             CornerRadius=new CornerRadius(10),ToolTip=(Path.GetExtension(entry.Path).ToLowerInvariant() is ".lnk" or ".url" or ".appref-ms"?"Skrót • ":"")+(Path.GetDirectoryName(entry.Path)==roots[1]?"Publiczny":"Osobisty")+"\n"+entry.Path,Cursor=Cursors.Hand};
         b.BorderThickness=new Thickness(2);b.BorderBrush=selected.Contains(entry.Path)?B(mint):Brushes.Transparent;
         b.ContextMenu=new ContextMenu();
@@ -265,8 +295,22 @@ partial class Board : Window {
         };
         Point? start=null;
         b.MouseEnter+=(_,_)=>b.Background=B("#2A4059");
-        b.MouseLeave+=(_,_)=>b.Background=Brushes.Transparent;
+        b.MouseLeave+=(_,_)=>b.Background=b.IsKeyboardFocused?B("#2A4059"):Brushes.Transparent;
+        b.Focusable=true;b.FocusVisualStyle=null;
+        System.Windows.Automation.AutomationProperties.SetName(b,entry.Name);
+        b.GotKeyboardFocus+=(_,_)=>{b.Background=B("#2A4059");b.BringIntoView();};
+        b.LostKeyboardFocus+=(_,_)=>b.Background=Brushes.Transparent;
+        b.KeyDown+=(_,e)=>{
+            if(e.Key==Key.Enter){e.Handled=true;Open(entry);}
+            else if(e.Key==Key.Space){e.Handled=true;if(!selected.Add(entry.Path))selected.Remove(entry.Path);anchor=entry;SelectionChanged();}
+            else if(e.Key is Key.Left or Key.Right or Key.Up or Key.Down){
+                e.Handled=true;
+                b.MoveFocus(new TraversalRequest(e.Key==Key.Left?FocusNavigationDirection.Left:e.Key==Key.Right?FocusNavigationDirection.Right:
+                    e.Key==Key.Up?FocusNavigationDirection.Up:FocusNavigationDirection.Down));
+            }
+        };
         b.MouseLeftButtonDown+=(_,e)=>{
+            b.Focus();
             if(Keyboard.Modifiers.HasFlag(ModifierKeys.Control)||Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)){
                 int i=displayed.IndexOf(anchor),j=displayed.IndexOf(entry);
                 if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)&&i>=0){
@@ -285,12 +329,17 @@ partial class Board : Window {
                 b.Background=Brushes.Transparent;
             }
         };
-        if(presenting)b.ToolTip=null;else DropOn(b,x=>Pair(x,entry),entry);
+        if(presenting)b.ToolTip=null;else if(entry.Source==null)DropOn(b,x=>Pair(x,entry),entry);
         tiles[entry]=b;return b;
     }
+    double TileHeight=>model.IconSize+55+(model.IconSize-34)/4.0;
+    int drawnSize=34;
+    Entry FirstResult()=>displayed.FirstOrDefault(e=>e.Name.Contains(filter,StringComparison.CurrentCultureIgnoreCase))??displayed.FirstOrDefault();
     record GroupView(Border Element,List<Entry> Items,double Width,bool Folded,bool Starred,bool Presenting,int Opacity);
     Dictionary<string,GroupView> cards=new();
     void Draw() {
+        ApplyTheme(model.Light);
+        if(drawnSize!=model.IconSize){drawnSize=model.IconSize;tiles.Clear();cards.Clear();}
         if(scroll.ActualWidth<100)return;
         if(secondary&&!primary.testing&&items.Count>0&&icons.Count==0&&iconRequest==0)LoadIcons(items);
         var previous=cards;
@@ -303,7 +352,7 @@ partial class Board : Window {
             columns.ColumnDefinitions.Add(new ColumnDefinition());
             var s=lists[i]=new StackPanel();Grid.SetColumn(s,i);columns.Children.Add(s);
         }
-        int per=Math.Max(1,(int)((width/count-40)/87));
+        int per=Math.Max(1,(int)((width/count-40)/(model.IconSize+53)));
         double cell=(width/count-42)/per;
         int shown=0,groups=0;
         bool Match(string s)=>s.Contains(filter,StringComparison.CurrentCultureIgnoreCase);
@@ -315,7 +364,7 @@ partial class Board : Window {
             if(set.Count==0&&(!custom||!Match(g)))continue;
             shown+=set.Count;groups++;
             int col=Array.IndexOf(heights,heights.Min());
-            heights[col]+=72+Math.Max(1,Math.Ceiling((double)set.Count/per))*89;
+            heights[col]+=72+Math.Max(1,Math.Ceiling((double)set.Count/per))*TileHeight;
             bool folded=model.Folded.Contains(g)&&filter=="";
             bool starred=model.Stars.Contains(g);
             if(previous.TryGetValue(g,out var saved)&&saved.Items.SequenceEqual(set)&&saved.Width==cell&&saved.Folded==folded&&
@@ -323,7 +372,7 @@ partial class Board : Window {
                 if(saved.Element.Parent is StackPanel owner)owner.Children.Remove(saved.Element);
                 cards[g]=saved;lists[col].Children.Add(saved.Element);
                 if(g==Layout.Loose)loosePanel=saved.Element;
-                if(!folded)displayed.AddRange(set);else heights[col]-=Math.Max(1,Math.Ceiling((double)set.Count/per))*89;
+                if(!folded)displayed.AddRange(set);else heights[col]-=Math.Max(1,Math.Ceiling((double)set.Count/per))*TileHeight;
                 continue;
             }
             var panel=new StackPanel();
@@ -336,7 +385,9 @@ partial class Board : Window {
             var color=custom?mint:colors[Array.IndexOf(Layout.Categories,g)];
             var mark=new Border{Width=4,Height=17,CornerRadius=new CornerRadius(2),Background=B(color),Margin=new Thickness(0,0,10,0)};
             Add(head,mark,Dock.Left);
-            if(custom&&!presenting)DropOn(card,x=>MoveIcons(x,g));
+            bool fromFolder=model.Folders.ContainsKey(g);
+            if(custom&&!fromFolder&&!presenting)DropOn(card,x=>MoveIcons(x,g));
+            if(!presenting&&(custom||g==Layout.Loose))AcceptFiles(card,g,fromFolder);
             Button opts=null;opts=Btn("•••",()=>GroupMenu(opts,g));opts.Padding=new Thickness(8,3,8,3);opts.ToolTip="Opcje grupy";opts.Visibility=presenting?Visibility.Collapsed:Visibility.Visible;Add(head,opts,Dock.Right);
 
             var collapse=Btn(folded?"＋":"−",()=>Change(m=>Flip(m.Folded,g)));
@@ -367,10 +418,10 @@ partial class Board : Window {
                 }
             };
             head.Children.Add(title);panel.Children.Add(head);
-            if(folded){heights[col]-=Math.Max(1,Math.Ceiling((double)set.Count/per))*89;lists[col].Children.Add(card);continue;}
+            if(folded){heights[col]-=Math.Max(1,Math.Ceiling((double)set.Count/per))*TileHeight;lists[col].Children.Add(card);continue;}
             var wrap=new WrapPanel();
             foreach(var e in set)wrap.Children.Add(Tile(e,cell));
-            if(set.Count==0){var tip=Label("Przeciągnij ikonę tutaj",14,muted);tip.Margin=new Thickness(15,22,0,22);wrap.Children.Add(tip);}
+            if(set.Count==0){var tip=Label(fromFolder?"Folder jest pusty lub niedostępny":"Przeciągnij ikonę tutaj",14,muted);tip.Margin=new Thickness(15,22,0,22);wrap.Children.Add(tip);}
             panel.Children.Add(wrap);lists[col].Children.Add(card);
         }
         if(groups==0)lists[0].Children.Add(Label("Brak pasujących ikon",18,muted));
@@ -395,8 +446,7 @@ partial class Board : Window {
         }catch(Exception e){Detach();if(testName!=null)throw;Error(e);}
     }
     void Detach() {
-        StopSecond();target=null;var h=host;host=null;
-        if(h!=null&&!h.IsDisposed){h.RootVisual=null;h.Dispose();}
+        repin=false;Unpin();
         ShowActivated=true;tray?.Dispose();tray=null;Content=root;mode.Content="Przypnij do pulpitu";if(WindowState==WindowState.Minimized)WindowState=WindowState.Maximized;Show();Activate();SyncWallpaper(true);Draw();
     }
     [STAThread] static int Main(string[] args) {

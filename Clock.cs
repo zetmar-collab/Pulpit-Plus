@@ -27,14 +27,15 @@ partial class Board {
         weekday.TextAlignment = dateText.TextAlignment = TextAlignment.Right;
         calendar.Children.Add(weekday);
         calendar.Children.Add(dateText);
+        row.Children.Add(MakeBattery());
         row.Children.Add(calendar);
         row.Children.Add(new Border{Width=2,Height=46,Background=B("#7268E3C0"),Margin=new Thickness(19,0,19,0)});
         Typography.SetNumeralAlignment(timeText,FontNumeralAlignment.Tabular);
         timeText.MinWidth=132;
         timeText.TextAlignment=TextAlignment.Right;
         row.Children.Add(timeText);
-        UpdateClock(DateTime.Now);
-        clockTimer.Tick+=(_,_)=>UpdateClock(DateTime.Now);
+        UpdateClock(DateTime.Now);UpdateBattery();
+        clockTimer.Tick+=(_,_)=>{UpdateClock(DateTime.Now);UpdateBattery();};
         clockTimer.Start();
         Closed+=(_,_)=>clockTimer.Stop();
         return new Viewbox{Child=row,StretchDirection=StretchDirection.DownOnly,MaxHeight=72,

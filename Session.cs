@@ -13,10 +13,12 @@ sealed class DesktopSession {
     public bool Presenting=false;
     public void Persist(Layout next){
         if(Model.ReadOnly)throw new IOException("Zapis jest zablokowany. Sprawdź dostęp do układu.");
-        next.Remember(Items);
+        next.Adopt(Items);
         next.Save(Data);
     }
     public void Rename(string from,string to){
+        // Zapis w stylu Office: plik na chwilę dostaje nazwę tymczasową, a potem stara nazwa wraca.
+        if(!from.Equals(to,StringComparison.OrdinalIgnoreCase)&&(Layout.Temporary(to)||File.Exists(from)||Directory.Exists(from)))return;
         var next=Layout.Parse(Model.Json());
         var id=FileIdentity.Read(to);
         bool Update(Layout m){
@@ -27,7 +29,8 @@ sealed class DesktopSession {
         }
         string Rewrite(string json){
             var m=Layout.Parse(json);
-            return Update(m)?m.Json():json;
+            // Kolizja w starym stanie historii nie może blokować bieżącej zmiany.
+            try{return Update(m)?m.Json():json;}catch(IOException){return json;}
         }
         var undo=Undo.Select(Rewrite).ToList();
         var redo=Redo.Select(Rewrite).ToList();

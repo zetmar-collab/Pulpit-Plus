@@ -20,6 +20,7 @@ partial class Board {
         UpdateClock(new DateTime(2027,1,1,0,0,0));
         if(timeText.Text!="00:00" || dateText.Text!="1 stycznia 2027" || weekday.Text!="Piątek") throw new Exception("Clock midnight");
         UpdateClock(DateTime.Now);
+        Regressions(Directory.CreateTempSubdirectory("pp-reg-").FullName);
         var dir=Directory.CreateTempSubdirectory();
         var file=Path.Combine(dir.FullName,"test.json");
         data=file;
@@ -94,8 +95,8 @@ partial class Board {
         if(!Layout.Load(first,out _).ReadOnly)throw new Exception("Future schema");
         safety.Rules[".txt"]="Inne";
         if(safety.Category(input with{Category="Foldery"})!="Foldery")throw new Exception("Folder rule");
-        safety.Assign(example,"Prywatne");safety.Remember(new[]{input with{Id="1"}});
-        if(safety.Category(input with{Id="2"})=="Prywatne"||FileIdentity.Read(example)==null)throw new Exception("Identity");
+        safety.Assign(example,"Prywatne");safety.Remember(new[]{input with{Id="1"}});safety.Remember(new[]{input with{Id="2"}});
+        if(safety.Category(input with{Id="2"})!="Prywatne"||safety.Ids[example]!="2"||FileIdentity.Read(example)==null)throw new Exception("Identity");
         var m=new Layout();
         m.Create("Test",items[0],items[1]);m.Save(file);m=Layout.Parse(File.ReadAllText(file));
         if(m.Category(items[0])!="Test"||m.Category(items[1])!="Test")throw new Exception("group");
@@ -148,6 +149,9 @@ partial class Board {
             if(search.Text!="")throw new Exception("Esc");
             root.UpdateLayout();
             if(host==null||host.RootVisual!=root||root.ActualWidth<500||!root.IsVisible)throw new Exception("attach");
+            // Symulacja restartu Eksploratora: okno-dziecko znika, panel ma się przypiąć ponownie.
+            var lost=host;lost.Dispose();Tick();root.UpdateLayout();
+            if(host==null||host==lost||host.RootVisual!=root||IsVisible)throw new Exception("repin");
             Detach();
             if(Content!=root||host!=null||other!=null||displayed.Count!=2)throw new Exception("detach");
         }
@@ -191,7 +195,9 @@ partial class Board {
         }
         if(!Layout.Valid(locked,out _))throw new Exception("Corrupt after lock");
         if(global::Background.Sta(()=>Shell.Icon(example)).GetAwaiter().GetResult()==null)throw new Exception("Worker icons");
-        var result="OK profiles, shortcuts, privacy, redo, selection, identity,  location, ungroup, clock, midnight, recovery, rules, selection, rename, undo, filter, classifier. "+stats.Text;
+        FeatureChecks(Directory.CreateTempSubdirectory("pp-feat-").FullName);
+        items=new(){new("Dom.lnk","Google","Programy"),new("B.txt","B.txt","Dokumenty")};model=new();tiles.Clear();cards.Clear();Draw();
+        var result="OK regressions, features, profiles, shortcuts, privacy, redo, selection, identity,  location, ungroup, clock, midnight, recovery, rules, selection, rename, undo, filter, classifier. "+stats.Text;
         if(args.Contains("--bench")){
             items=Enumerable.Range(1,71).Select(i=>new Entry("Mock"+i+".txt","Test "+i,"Dokumenty")).ToList();
             model=new();Draw();root.UpdateLayout();

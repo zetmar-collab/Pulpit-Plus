@@ -29,7 +29,7 @@ partial class Board {
         var row=new WrapPanel();
         var key=Field();key.MaxLength=90;key.Width=215;
         var kind=Choice(new[]{"Wszystkie","Pliki","Foldery"});kind.Width=120;
-        var group=Choice(model.Sorted().Where(x=>x!=Layout.Loose).ToArray());group.Width=225;
+        var group=Choice(model.Sorted().Where(x=>x!=Layout.Loose&&!model.Folders.ContainsKey(x)).ToArray());group.Width=225;
         panel.Children.Add(Label("Fragment nazwy lub rozszerzenie (np. .pdf)     •     Typ elementu     •     Grupa"));
         foreach(var field in new Control[]{key,kind,group}){field.Margin=new Thickness(0,8,10,10);row.Children.Add(field);}
         panel.Children.Add(row);
@@ -46,7 +46,7 @@ partial class Board {
             foreach(var e in items){
                 var old=model.Category(e);var next=draft.Category(e);
                 if(next!=old)count++;
-                string match=draft.Bound(e.Path)&&!draft.Replaced(e)?"ręcznie":draft.RuleFor(e)??"automatycznie";
+                string match=e.Source!=null?"z folderu":draft.Bound(e.Path)?"ręcznie":draft.RuleFor(e)??"automatycznie";
                 rows.Add((next!=old?"●  ":"    ")+e.Name+"    ·    "+(next==old?old:old+" → "+next)+"    ·    "+match);
             }
             caption.Text=$"Podgląd zmian   •   {count} z {items.Count} ikon zmieni grupę";

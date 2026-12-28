@@ -36,14 +36,33 @@ partial class Board {
         var next=Layout.Load(path,out var warning);
         if(next.ReadOnly)throw new IOException(warning);
         if(!File.Exists(data)&&!model.ReadOnly)model.Save(data);
-        Directory.CreateDirectory(storage);
-        string pointer=Path.Combine(storage,"aktywny.txt");
-        File.WriteAllText(pointer+".tmp",name);
-        File.Move(pointer+".tmp",pointer,true);
+        WritePointer(name);
         data=path;model=next;model.Remember(items);
         history.Clear();future.Clear();session.Presenting=false;
         other?.search.Clear();Changed();Refresh(true);
         if(warning!=null)MessageBox.Show(warning,Title);
+    }
+    void RenameProfile(string name){
+        if(secondary){primary.RenameProfile(name);return;}
+        if(ProfileName==DefaultName)throw new IOException("Profilu domyślnego nie można zmienić.");
+        var target=Path.GetDirectoryName(ProfilePath(name));
+        if(name.Equals(DefaultName,StringComparison.OrdinalIgnoreCase)||Directory.Exists(target))throw new IOException("Taki profil już istnieje.");
+        Directory.Move(Path.GetDirectoryName(data),target);
+        data=Path.Combine(target,"uklad.json");
+        WritePointer(name);
+    }
+    void DeleteProfile(Action<string> discard){
+        if(secondary){primary.DeleteProfile(discard);return;}
+        if(ProfileName==DefaultName)throw new IOException("Profilu domyślnego nie można usunąć.");
+        var folder=Path.GetDirectoryName(data);
+        SwitchProfile(DefaultName,false);
+        discard(folder);
+    }
+    void WritePointer(string name){
+        Directory.CreateDirectory(storage);
+        string pointer=Path.Combine(storage,"aktywny.txt");
+        File.WriteAllText(pointer+".tmp",name);
+        File.Move(pointer+".tmp",pointer,true);
     }
     MenuItem Profiles(){
         var menu=new MenuItem{Header="Profil • "+ProfileName};
@@ -61,6 +80,16 @@ partial class Board {
             var n=Ask("Nazwa profilu","");
             if(n!=null)try{SwitchProfile(n,true);}catch(Exception e){Error(e);}
         });
+        if(ProfileName!=DefaultName){
+            Option(menu,"Zmień nazwę profilu…",()=>{
+                var n=Ask("Nazwa profilu",ProfileName);
+                if(n!=null&&n!=ProfileName)try{RenameProfile(n);}catch(Exception e){Error(e);}
+            });
+            Option(menu,"Usuń profil…",()=>{
+                if(!Confirm("Usunąć profil „"+ProfileName+"”?\nJego układ i kopie trafią do Kosza. Ikony pulpitu pozostaną."))return;
+                try{DeleteProfile(FileOps.Recycle);}catch(Exception e){Error(e);}
+            });
+        }
         return menu;
     }
     void Presentation(){
@@ -88,6 +117,9 @@ partial class Board {
         ListDiff("Zwinięte",current.Folded,backup.Folded);
         if(current.Opacity!=backup.Opacity)rows.Add($"Krycie {current.Opacity}% → {backup.Opacity}%");
         if(current.Dual!=backup.Dual)rows.Add(backup.Dual?"Włączenie drugiego ekranu":"Wyłączenie drugiego ekranu");
+        ListDiff("Grupa z folderu",current.Folders.Select(p=>p.Key+" → "+p.Value),backup.Folders.Select(p=>p.Key+" → "+p.Value));
+        if(current.IconSize!=backup.IconSize)rows.Add($"Rozmiar ikon {current.IconSize} → {backup.IconSize}");
+        if(current.Light!=backup.Light)rows.Add(backup.Light?"Włączenie jasnego motywu":"Wyłączenie jasnego motywu");
         if(!current.Sorted().SequenceEqual(backup.Sorted()))rows.Add("Kolejność po przywróceniu\n"+string.Join(" • ",backup.Sorted()));
         if(!current.Ids.OrderBy(x=>x.Key).SequenceEqual(backup.Ids.OrderBy(x=>x.Key)))rows.Add("Różne identyfikatory przypisanych plików");
         return rows.Count==0?"Brak różnic w układzie.":string.Join("\n",rows);

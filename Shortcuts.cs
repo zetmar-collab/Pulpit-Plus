@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
@@ -24,21 +23,20 @@ static class ShortcutMaker {
             throw new ArgumentException("Wybierz istniejący plik, folder lub adres https:// lub http://.");
         string ext=web?".url":".lnk";
         string temp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+ext);
-        if(web)File.WriteAllText(temp,"[InternetShortcut]\r\nURL="+url.AbsoluteUri+"\r\n",Encoding.ASCII);
-        else{
-            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            try{
-                dynamic link=shell.CreateShortcut(temp);
-                try{
-                    link.TargetPath=target;
-                    if(!dir)link.WorkingDirectory=Path.GetDirectoryName(target);
-                    link.Save();
-                }finally{Marshal.FinalReleaseComObject(link);}
-            }finally{Marshal.FinalReleaseComObject(shell);}
-        }
+        try{
+            if(web){
+                // Plik .url jest w ASCII, więc domena z polskimi znakami musi być w punycode.
+                if(url.HostNameType==UriHostNameType.Dns&&url.Host!=url.IdnHost)url=new UriBuilder(url){Host=url.IdnHost}.Uri;
+                File.WriteAllText(temp,"[InternetShortcut]\r\nURL="+url.AbsoluteUri+"\r\n",Encoding.ASCII);
+            }else ShellLink.Create(temp,target,dir?null:Path.GetDirectoryName(target));
+            return Place(folder,name,ext,path=>File.Move(temp,path,false));
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    // Zajęta nazwa dostaje numer. Istniejące pliki nie są nadpisywane.
+    public static string Place(string folder,string name,string ext,Action<string> write){
         for(int i=1;i<=1000;i++){
             string path=Path.Combine(folder,name+(i==1?"":$" ({i})")+ext);
-            try{File.Move(temp,path,false);return path;}
+            try{write(path);return path;}
             catch(IOException) when(File.Exists(path)||Directory.Exists(path)){}
         }
         throw new IOException("Zbyt wiele skrótów o tej nazwie.");
@@ -78,7 +76,7 @@ partial class Board {
         if(initial!=null)Suggest();
         panel.Children.Add(Label("Nazwa skrótu"));panel.Children.Add(name);
         panel.Children.Add(Label("Grupa"));
-        var group=Choice(new[]{"Sortowanie automatyczne",Layout.Loose}.Concat(model.Groups).ToArray());
+        var group=Choice(new[]{"Sortowanie automatyczne",Layout.Loose}.Concat(model.Groups.Where(g=>!model.Folders.ContainsKey(g))).ToArray());
         if(destination!=null&&group.Items.Contains(destination))group.SelectedItem=destination;
         panel.Children.Add(group);
         var tip=Label("Skrót powstanie na Twoim pulpicie. Zajęta nazwa otrzyma numer.",13,muted);

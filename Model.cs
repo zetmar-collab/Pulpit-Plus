@@ -5,16 +5,40 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-record Entry(string Path, string Name, string Category, long Stamp=0,string Id=null);
+record Entry(string Path, string Name, string Category, long Stamp=0,string Id=null,string Source=null);
 partial class Layout {
     public int Version {get;set;}=3;
     public List<string> PrivateGroups {get;set;}=new();
     public Dictionary<string,string> Ids {get;set;}=new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string,string> Kinds {get;set;}=new(StringComparer.OrdinalIgnoreCase);
     public bool Bound(string path)=>Links.ContainsKey(path)||Ungrouped.Contains(path);
-    public bool Replaced(Entry e)=>e.Id!=null&&Ids.TryGetValue(e.Path,out var id)&&e.Id!=id;
+    public static bool Temporary(string path){
+        var name=Path.GetFileName(path);
+        return name.StartsWith("~")||name.EndsWith("~")||Path.GetExtension(name).ToLowerInvariant() is ".tmp" or ".bak";
+    }
+    // Ścieżka ma pierwszeństwo: programy zapisują pliki przez podmianę i zmieniają identyfikator.
+    // Przypisanie idzie za identyfikatorem tylko wtedy, gdy dawny plik widać pod inną nazwą tego samego typu.
+    static bool Exists(string path)=>File.Exists(path)||Directory.Exists(path);
+    // Tylko dopisuje brakujące identyfikatory. Przy zapisie lista ikon bywa nieaktualna, więc nic nie przenosimy.
+    public void Adopt(IEnumerable<Entry> items){
+        foreach(var e in items)if(e.Source==null&&e.Id!=null&&Bound(e.Path))Ids.TryAdd(e.Path,e.Id);
+    }
     public void Remember(IEnumerable<Entry> items){
-        foreach(var e in items)if(e.Id!=null&&Bound(e.Path))Ids.TryAdd(e.Path,e.Id);
+        var desktop=items.Where(e=>e.Source==null).ToList();
+        var here=new Dictionary<string,Entry>(StringComparer.OrdinalIgnoreCase);
+        foreach(var e in desktop)here[e.Path]=e;
+        foreach(var path in Links.Keys.Concat(Ungrouped).ToList()){
+            if(!Bound(path))continue;
+            here.TryGetValue(path,out var current);
+            if(!Ids.TryGetValue(path,out var old)){if(current?.Id!=null)Ids[path]=current.Id;continue;}
+            if(current!=null&&(current.Id==null||current.Id==old))continue;
+            // Lista mogła powstać przed zmianą nazwy: sprawdzamy stan na dysku.
+            if(current==null&&Exists(path))continue;
+            var moved=desktop.Where(e=>e.Id==old&&!Bound(e.Path)&&!Temporary(e.Path)&&Exists(e.Path)&&
+                Path.GetExtension(e.Path).Equals(Path.GetExtension(path),StringComparison.OrdinalIgnoreCase)).ToList();
+            if(moved.Count==1)Rebind(path,moved[0].Path,old);
+            else if(current?.Id!=null)Ids[path]=current.Id;
+        }
     }
     public bool Rebind(string from,string to,string id=null,bool overwrite=false){
         if(!Bound(from)||(!overwrite&&!StringComparer.OrdinalIgnoreCase.Equals(from,to)&&Bound(to)))return false;
@@ -33,11 +57,15 @@ partial class Layout {
     public List<string> Stars {get;set;}=new();
     public Dictionary<string,string> Rules {get;set;}=new();
     public int Opacity {get;set;}=74;
+    public Dictionary<string,string> Folders {get;set;}=new();
+    public int IconSize {get;set;}=34;
+    public bool Light {get;set;}
+    public static readonly int[] IconSizes={34,44,56};
     public bool Dual {get;set;}
     public const string Loose = "Bez grupy";
     public HashSet<string> Ungrouped {get;set;}=new(StringComparer.OrdinalIgnoreCase);
     public void RemoveFromGroup(IEnumerable<Entry> entries){
-        foreach(var entry in entries){
+        foreach(var entry in entries.Where(e=>e.Source==null)){
             Links.Remove(entry.Path);
             Ungrouped.Add(entry.Path);
             if(entry.Id!=null)Ids[entry.Path]=entry.Id;
@@ -63,10 +91,9 @@ partial class Layout {
         return null;
     }
     public string Category(Entry item){
-        if(!Replaced(item)){
-            if(Ungrouped.Contains(item.Path))return Loose;
-            if(Links.TryGetValue(item.Path,out var group))return group;
-        }
+        if(item.Source!=null)return item.Source;
+        if(Ungrouped.Contains(item.Path))return Loose;
+        if(Links.TryGetValue(item.Path,out var group))return group;
         var key=RuleFor(item);
         return key==null?item.Category:Rules[key];
     }
@@ -75,10 +102,12 @@ partial class Layout {
         var i=Groups.IndexOf(g);Groups.RemoveAt(i);Create(n);Groups.RemoveAt(0);Groups.Insert(i,n);
         foreach(var list in new[]{Order,Folded,Second,Stars,PrivateGroups})if(list.Contains(g))list[list.IndexOf(g)]=n;
         foreach(var d in new[]{Links,Rules})foreach(var key in d.Keys.Where(k=>d[k]==g).ToArray())d[key]=n;
+        if(Folders.Remove(g,out var folder))Folders[n]=folder;
     }
     public List<string> Sorted()=>Order.Concat(Groups).Concat(Categories).Distinct().OrderByDescending(x=>Stars.Contains(x)).ToList();
     public void Delete(string group) {
         Groups.Remove(group);
+        Folders.Remove(group);
         foreach(var list in new[]{Order,Folded,Second,Stars,PrivateGroups})list.Remove(group);
         foreach(var key in Rules.Keys.Where(k=>Rules[k]==group).ToArray()){Rules.Remove(key);Kinds.Remove(key);}
         foreach(var k in Links.Where(x=>x.Value==group).Select(x=>x.Key).ToList()) Automatic(k);
@@ -87,8 +116,44 @@ partial class Layout {
         if(string.IsNullOrWhiteSpace(name)||name.Length>45||Groups.Concat(Categories).Contains(name,StringComparer.OrdinalIgnoreCase))
             throw new Exception("Wybierz inną, niepowtarzalną nazwę (do 45 znaków).");
         Groups.Insert(0,name);
-        foreach(var e in icons){Assign(e.Path,name);if(e.Id!=null)Ids[e.Path]=e.Id;}
+        foreach(var e in icons.Where(e=>e.Source==null)){Assign(e.Path,name);if(e.Id!=null)Ids[e.Path]=e.Id;}
     }
+    public const int FolderLimit=200;
+    public static List<Entry> ReadFolders(IDictionary<string,string> folders){
+        var list=new List<Entry>();
+        foreach(var (group,folder) in folders){
+            try{
+                if(!Directory.Exists(folder))continue;
+                list.AddRange(Read(false,folder).Take(FolderLimit).Select(e=>e with{Source=group}));
+            }catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException){}
+        }
+        return list;
+    }
+    static readonly string[] Tokens={"%PULPIT%","%PULPIT_PUBLICZNY%"};
+    Layout Relocated(string[] from,string[] to){
+        var copy=Parse(Json());
+        string Move(string path){
+            for(int i=0;i<from.Length&&i<to.Length;i++)
+                if(path.StartsWith(from[i]+"\\",StringComparison.OrdinalIgnoreCase))return to[i]+path.Substring(from[i].Length);
+            return path;
+        }
+        var links=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var pair in copy.Links)links[Move(pair.Key)]=pair.Value;
+        copy.Links=links;
+        copy.Ungrouped=new(copy.Ungrouped.Select(Move).Where(p=>!links.ContainsKey(p)),StringComparer.OrdinalIgnoreCase);
+        copy.Ids.Clear();
+        return copy;
+    }
+    public string Export(string[] roots)=>Relocated(roots,Tokens).Json();
+    public static Layout Import(string json,string[] roots){
+        var layout=Parse(json).Relocated(Tokens,roots);
+        // Obcy plik nie może kazać programowi łączyć się z serwerem w sieci.
+        foreach(var key in layout.Folders.Where(f=>!LocalFolder(f.Value)).Select(f=>f.Key).ToList())
+            layout.Folders.Remove(key);
+        return layout;
+    }
+    // Dopuszczamy tylko „X:\…”. Lista zakazanych początków przepuszczała np. „\/serwer” i „\??\UNC\”.
+    static bool LocalFolder(string path)=>path.Length>=3&&char.IsAsciiLetter(path[0])&&path[1]==':'&&path[2] is '\\' or '/';
     public static string[] Categories={Loose,"Programy","Dokumenty","Foldery","Internet","Grafika i zdjęcia","Muzyka i wideo","Narzędzia AI","Narzędzia","Archiwa","Inne"};
     public static string Classify(string p,bool folder) {
         if(folder) return "Foldery";
@@ -115,12 +180,15 @@ partial class Layout {
     }
     public static string Warning;
     public static List<Entry> Read(params string[] roots) {
-        Warning=null;var list=new List<Entry>();
+        Warning=null;return Read(true,roots);
+    }
+    static List<Entry> Read(bool warn,params string[] roots) {
+        var list=new List<Entry>();
         foreach(var root in roots.Distinct(StringComparer.OrdinalIgnoreCase)) {
             if(!Directory.Exists(root)) continue;
             string[] paths;
             try{paths=Directory.GetFileSystemEntries(root);}
-            catch(Exception e) when(e is IOException or UnauthorizedAccessException){Warning="Brak dostępu do części pulpitu";continue;}
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException){if(warn)Warning="Brak dostępu do części pulpitu";continue;}
             foreach(var p in paths) {
                 try {
                     var a=File.GetAttributes(p);
@@ -149,6 +217,7 @@ partial class Layout {
         if(m.Groups==null||m.Links==null||m.Rules==null||m.Opacity<25||m.Opacity>100)throw new InvalidDataException();
         if(m.Ungrouped==null||m.Ungrouped.Any(string.IsNullOrWhiteSpace))throw new InvalidDataException();
         m.Ungrouped=new(m.Ungrouped,StringComparer.OrdinalIgnoreCase);
+        if(m.Folders==null||!IconSizes.Contains(m.IconSize))throw new InvalidDataException();
         if(m.PrivateGroups==null||m.Ids==null||m.Kinds==null||m.Order==null||m.Folded==null||m.Stars==null||m.Second==null)throw new InvalidDataException();
         m.Ids=new(m.Ids,StringComparer.OrdinalIgnoreCase);m.Kinds=new(m.Kinds,StringComparer.OrdinalIgnoreCase);
         if(m.Ids.Any(x=>string.IsNullOrWhiteSpace(x.Value))||m.Kinds.Values.Any(v=>v is not ("Wszystkie" or "Foldery" or "Pliki")))throw new InvalidDataException();
@@ -161,6 +230,7 @@ partial class Layout {
         }
         var names=new HashSet<string>(Categories,StringComparer.OrdinalIgnoreCase);
         foreach(var g in m.Groups)if(string.IsNullOrWhiteSpace(g)||g.Length>45||!names.Add(g))throw new InvalidDataException();
+        if(m.Folders.Any(x=>!m.Groups.Contains(x.Key)||string.IsNullOrWhiteSpace(x.Value)))throw new InvalidDataException();
         var valid=m.Groups.Concat(Categories).ToHashSet();
         foreach(var list in new[]{m.Order,m.Folded,m.Second,m.Stars,m.PrivateGroups})
             if(list==null||list.Any(x=>!valid.Contains(x))||list.Count!=list.Distinct().Count())throw new InvalidDataException();
@@ -204,6 +274,7 @@ partial class Layout {
         return new();
     }
     [System.Text.Json.Serialization.JsonIgnore] public bool ReadOnly {get;set;}
+    public static int Slot(DateTime date)=>(date.Date-new DateTime(2000,1,1)).Days%30;
     public void Save(string path) {
         if(ReadOnly)throw new IOException("Zapis jest zablokowany.");
         var dir=Path.Combine(Path.GetDirectoryName(path),"Kopie");
@@ -217,7 +288,7 @@ partial class Layout {
         else{
             if(File.Exists(backup)&&!WellFormed(backup))File.Copy(backup,backup+".uszkodzony-"+Guid.NewGuid());
             var stamp=DateTime.Now;
-            var slot=Path.Combine(dir,$"{stamp.DayOfYear%30:D2}.json");
+            var slot=Path.Combine(dir,$"{Slot(stamp):D2}.json");
             if(!File.Exists(slot)||File.GetLastWriteTime(slot).Date!=stamp.Date){
                 File.Copy(path,slot,true);File.SetLastWriteTime(slot,stamp);
             }

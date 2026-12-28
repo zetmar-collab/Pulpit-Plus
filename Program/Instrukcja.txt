@@ -1,9 +1,9 @@
-PULPIT PLUS 2.3.1  |  WINDOWS x64
+PULPIT PLUS 2.4.0  |  WINDOWS x64
 
 Autostart możesz włączyć dla bieżącego konta. Po zalogowaniu
 aplikacja czeka na pulpit Windows i przypina panel. Opcje → Autostart Windows
 pozwala wyłączyć lub ponownie włączyć skrót. Przy instalacji z ZIP najpierw
-rozpakuj program do stałego folderu. Wersja ZIP wymaga .NET Desktop Runtime 8 x64.
+rozpakuj program do stałego folderu. Wersja ZIP wymaga .NET Desktop Runtime 10 x64.
 Instalator dla Windows x64 zawiera środowisko .NET i działa bez Internetu.
 Instaluje program dla bieżącego użytkownika. Aby usunąć program, otwórz
 Ustawienia Windows → Aplikacje → Zainstalowane aplikacje → Pulpit Plus.
@@ -12,6 +12,34 @@ Odinstalowanie pozostawia zapisane grupy i kopie układu.
 ZEGAR
 W prawym dolnym rogu każdego panelu widać lokalną godzinę w formacie 24-godzinnym,
 dzień tygodnia i datę po polsku. Zegar korzysta z czasu systemowego Windows.
+Na laptopie obok zegara widać poziom baterii i stan: ładowanie, zasilacz lub
+bateria. Od 20% bez zasilacza wskaźnik jest czerwony.
+
+KLAWIATURA I SZYBKA WYSZUKIWARKA
+W wyszukiwarce Enter otwiera pierwszy wynik, a strzałka w dół przechodzi do
+ikon. Między ikonami poruszasz się strzałkami, Enter otwiera, spacja zaznacza,
+Shift+F10 otwiera menu. Win+Alt+P (albo Ctrl+Alt+P, gdy pierwszy skrót jest
+zajęty) otwiera małe okno wyszukiwania także przy przypiętym panelu.
+Aktualny skrót widać w menu Opcje.
+
+PLIKI
+Menu ikony: Zmień nazwę pliku, Usuń do Kosza, Właściwości. To operacje na
+prawdziwych plikach i Cofnij ich nie odwraca. Pulpit publiczny może wymagać
+uprawnień administratora. Plik przeciągnięty z Eksploratora na grupę dostaje
+skrót na pulpicie, a oryginał zostaje na miejscu.
+
+GRUPA Z FOLDERU
+Opcje → Grupa z folderu pokazuje zawartość wybranego folderu (do 200
+elementów). Ikon z takiej grupy nie przenosi się między grupami. Usunięcie
+grupy nie usuwa folderu.
+
+WYGLĄD
+Opcje → Rozmiar ikon oraz Jasny motyw. Ustawienia należą do profilu.
+
+EKSPORT I IMPORT
+Opcje → Eksportuj układ zapisuje grupy i reguły do pliku. Ścieżki pulpitu są
+dopasowywane do komputera przy imporcie. Przed importem zobaczysz porównanie.
+Grupy z folderów sieciowych nie są importowane.
 
 WIDOK
 Ręczny start otwiera okno. Przypnij do pulpitu umieszcza panel na głównym
@@ -38,6 +66,8 @@ PROFILE I PREZENTACJE
 Opcje → Profil tworzy kopię aktualnego układu. Każdy profil ma oddzielne
 grupy, reguły i kopie. Wszystkie korzystają z tych samych plików pulpitu.
 Zmiana profilu zeruje historię. Program pamięta ostatnio wybrany profil.
+W tym samym menu możesz zmienić nazwę lub usunąć bieżący profil (poza
+domyślnym). Usunięty profil trafia do Kosza.
 W menu ••• wskaż Ukryj podczas prezentacji. Włącz pokaz przez Opcje lub F8.
 Jeśli nie zaznaczono żadnej prywatnej grupy, znikną wszystkie grupy.
 Aby wrócić, kliknij Zakończ pokaz lub F8. Ten tryb działa tylko w panelach
@@ -74,8 +104,9 @@ GRUPY I IKONY
   ma pierwszeństwo. Przywróć kategorię automatyczną usuwa ręczne przypisanie.
 • Opcje → Sprawdź skróty sprawdza lokalne cele .lnk bez otwierania i usuwania.
   Niedostępny dysk lub cel specjalny może wymagać ręcznego sprawdzenia.
-• Nazwy obserwowane są podczas pracy programu. Po zmianie nazwy poza programem
-  sprawdź Opcje → Napraw powiązania.
+• Po zmianie nazwy pliku przypisanie zostaje, także gdy program był zamknięty,
+  o ile dysk udostępnia identyfikatory i nie zmieniło się rozszerzenie.
+  W pozostałych przypadkach użyj Opcje → Napraw powiązania.
 
 DWA MONITORY
 W menu ••• grupy wybierz Na drugi monitor. Włącza to drugi panel po przypięciu.

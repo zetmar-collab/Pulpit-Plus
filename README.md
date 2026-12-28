@@ -1,14 +1,27 @@
-# Pulpit Plus 2.3.1
+# Pulpit Plus 2.4.0
 
 Pulpit Plus porządkuje ikony pulpitu Windows w grupach. Przeciągnij jedną ikonę na drugą, nadaj grupie nazwę i przypnij panel do pulpitu. Pliki pozostają w swoich folderach.
 
-**[Wydanie 2.3.1 — pobierz instalator dla Windows 10 i 11 x64](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.3.1/Pulpit-Plus-2.3.1-Setup-x64.exe)** · [Wydania](https://github.com/zetmar-collab/Pulpit-Plus/releases) · [Instrukcja](Program/Instrukcja.txt)
+**[Wydanie 2.4.0 — pobierz instalator dla Windows 10 i 11 x64](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.0/Pulpit-Plus-2.4.0-Setup-x64.exe)** · [Wydania](https://github.com/zetmar-collab/Pulpit-Plus/releases) · [Instrukcja](Program/Instrukcja.txt)
 
 Instalator działa bez internetu i zawiera środowisko .NET. Instaluje program dla bieżącego użytkownika. Możesz wyłączyć domyślnie zaznaczony autostart podczas instalacji lub w menu **Opcje**. Instalator nie ma podpisu cyfrowego. Sumę SHA-256 znajdziesz przy wydaniu.
 
-[EXE 2.3.1 bez instalacji](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.3.1/Pulpit-Plus-2.3.1-x64.exe) · [ZIP z instrukcją](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.3.1/Pulpit-Plus-2.3.1-x64.zip) — obie wersje wymagają .NET Desktop Runtime 8 x64.
+[EXE 2.4.0 bez instalacji](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.0/Pulpit-Plus-2.4.0-x64.exe) · [ZIP z instrukcją](https://github.com/zetmar-collab/Pulpit-Plus/releases/download/v2.4.0/Pulpit-Plus-2.4.0-x64.zip) — obie wersje wymagają .NET Desktop Runtime 10 x64.
 
-W wersji 2.3.1 poprawiono wyświetlanie skrótów z czarnymi prostokątami na ikonach.
+## Nowości w wersji 2.4
+
+- **Bateria** obok zegara na laptopie: procent, ładowanie lub praca z baterii, czerwony kolor od 20%.
+- **Klawiatura**: Enter w wyszukiwarce otwiera pierwszy wynik, strzałka w dół przechodzi do ikon, Enter otwiera, spacja zaznacza.
+- **Szybka wyszukiwarka** pod Win+Alt+P, a gdy ten skrót jest zajęty, pod Ctrl+Alt+P.
+- **Pliki** z menu ikony: zmiana nazwy, usuwanie do Kosza, właściwości.
+- **Przeciąganie z Eksploratora** na grupę tworzy skrót.
+- **Grupa z folderu** pokazuje do 200 elementów wybranego folderu.
+- **Eksport i import** układu, zmiana nazwy i usuwanie profili.
+- **Wygląd**: trzy rozmiary ikon i jasny motyw.
+- Poprawki: przypisania nie giną po zapisie ani zmianie nazwy pliku, panel przypina się ponownie po restarcie Eksploratora, działają skróty z nazwami i domenami w Unicode, poprawiono rotację kopii.
+- Aplikacja korzysta z .NET 10.
+
+Układ zapisany w 2.4 zawiera nowe pola. Wersja 2.3 je pominie i usunie przy zapisie, więc przed powrotem zrób eksport.
 
 ## Nowości w wersji 2.3
 
@@ -37,7 +50,7 @@ Strzałki skrótów znikają tylko w panelu. Przycisk **Wróć do okna** przywra
 
 ## Dla programistów
 
-Projekt korzysta z C#, WPF i .NET 8. Do kompilacji na Windows potrzebny jest SDK .NET 8 lub nowszy z obsługą net8.0-windows. Wydanie jednoplikowe z poniższego polecenia wymaga .NET Desktop Runtime 8 x64.
+Projekt korzysta z C#, WPF i .NET 10. Do kompilacji na Windows potrzebny jest SDK .NET 10. Wydanie jednoplikowe z poniższego polecenia wymaga .NET Desktop Runtime 10 x64.
 
 ## Budowanie w PowerShell
 
@@ -56,7 +69,7 @@ Testy używają fikcyjnych wpisów oraz tymczasowego JSON. Kod 0 oznacza powodze
 Opcja --attach na krótko przypina panel testowy na prawdziwych ekranach,
 --minimized sprawdza start zminimalizowany, --wallpaper wymaga tapety obrazkowej.
 Opcja --preview zapisuje przykładowy widok na neutralnym tle w folderze tymczasowym wskazanym w wyniku.
-Nie publikuj prywatnego podglądu. Testy znajdują się w Checks.cs.
+Nie publikuj prywatnego podglądu. Testy znajdują się w Checks.cs, Regressions.cs i FeatureChecks.cs.
 --startup uruchamia panel po załadowaniu powłoki. --enable-autostart dodaje
 skrót bieżącego EXE do folderu Autostart użytkownika. Nie używaj tej flagi
 podczas testów w folderze tymczasowym.
@@ -68,10 +81,10 @@ Instalator zawiera
 środowisko .NET i obsługuje instalację bez uprawnień administratora.
 Do zbudowania instalatora potrzebny jest kompilator Inno Setup 6 z polskim językiem.
 
-    dotnet publish -c Release -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=8.0.31 -p:DebugType=None -o .\bin\SetupPayload
-    & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" PulpitPlus.iss
+    dotnet publish -c Release -r win-x64 --self-contained true -p:DebugType=None -o .\bin\SetupPayload
+    & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DProductVersion=2.4.0 PulpitPlus.iss
 
-Plik wynikowy to Pulpit-Plus-2.3.1-Setup-x64.exe. Przed instalacją zamknij
+Plik wynikowy to Pulpit-Plus-2.4.0-Setup-x64.exe. Przed instalacją zamknij
 uruchomioną wersję z menu ikony obok zegara. Instalacja standardowa aktualizuje
 skrót menu Start i zgodnie z wyborem użytkownika konfiguruje autostart.
 
@@ -81,8 +94,12 @@ Uruchom w PowerShell 7 z katalogu projektu. Wymaga Inno Setup 6 z językiem pols
 
     .\Release.ps1
 
-Skrypt tworzy osobny EXE, ZIP z instrukcją, instalator i SHA256SUMS-2.3.1.txt. Aby podpisać oba pliki aplikacji i instalator, przekaż identyfikator zaufanego certyfikatu wydawcy z magazynu Windows oraz adres serwera znacznika czasu.
+Numer wersji skrypt bierze z PulpitPlus.csproj. Tworzy osobny EXE, ZIP z instrukcją, instalator i plik SHA256SUMS. Aby podpisać oba pliki aplikacji i instalator, przekaż identyfikator zaufanego certyfikatu wydawcy z magazynu Windows oraz adres serwera znacznika czasu.
 
     .\Release.ps1 -CertificateThumbprint $odcisk -TimestampServer $serwer
 
 Bez certyfikatu skrypt tworzy pliki niepodpisane. Podpisy są sprawdzane przed obliczeniem sum kontrolnych. Skrypt nie publikuje plików ani nie instaluje aplikacji.
+
+## Licencja
+
+[MIT](LICENSE) © 2026 Marek Zettel

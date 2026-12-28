@@ -18,7 +18,13 @@ partial class Board {
         menu.Items.Add(new Separator());
         if(presenting)return;
         if(!IsLink(entry))Option(menu,"Utwórz skrót do tego elementu…",()=>ShortcutDialog(null,entry.Path));
-        var chosen=Chosen(entry);
+        Option(menu,"Zmień nazwę pliku…",()=>RenameItem(entry));
+        Option(menu,"Usuń do Kosza…",()=>RecycleItem(entry));
+        Option(menu,"Właściwości",()=>Properties(entry));
+        // Elementy z grupy-folderu należą do folderu, nie do układu.
+        if(entry.Source!=null)return;
+        menu.Items.Add(new Separator());
+        var chosen=Chosen(entry).Where(x=>x.Source==null).ToArray();
         var grouped=chosen.Where(x=>model.Category(x)!=Layout.Loose).ToArray();
         if(grouped.Length>0){
             Option(menu,grouped.Length==1?"Usuń z grupy":$"Usuń z grup ({grouped.Length})",()=>{
@@ -33,7 +39,7 @@ partial class Board {
         if(chosen.Any(x=>model.Links.ContainsKey(x.Path)||model.Ungrouped.Contains(x.Path)))
             Option(menu,"Przywróć kategorię automatyczną",()=>Change(m=>{foreach(var x in chosen)m.Automatic(x.Path);}));
         Option(menu,"Utwórz nową grupę…",()=>NewGroup(chosen));
-        foreach(var g in model.Groups)Option(menu,"Przenieś do „"+g+"”",()=>MoveIcons(chosen,g));
+        foreach(var g in model.Groups.Where(g=>!model.Folders.ContainsKey(g)))Option(menu,"Przenieś do „"+g+"”",()=>MoveIcons(chosen,g));
     }
 
     Border loosePanel;

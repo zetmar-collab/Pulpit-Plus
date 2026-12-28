@@ -1,4 +1,7 @@
-﻿#define ProductVersion "2.3.1"
+﻿; Release.ps1 przekazuje wersję z PulpitPlus.csproj; bez tego budowanie się zatrzyma.
+#ifndef ProductVersion
+  #error Uzyj Release.ps1 albo podaj /DProductVersion=x.y.z
+#endif
 [Setup]
 AppId={{648C4E4F-BD63-41FE-85E2-B31DC2BD48D4}
 AppName=Pulpit Plus
@@ -17,7 +20,7 @@ WizardStyle=modern
 SetupIconFile=logo.ico
 UninstallDisplayIcon={app}\Pulpit Plus.exe
 OutputDir=.
-OutputBaseFilename=Pulpit-Plus-2.3.1-Setup-x64
+OutputBaseFilename=Pulpit-Plus-{#ProductVersion}-Setup-x64
 Compression=lzma2/fast
 SolidCompression=yes
 RestartApplications=no
@@ -34,6 +37,7 @@ Name: "desktopicon"; Description: "Utwórz skrót na pulpicie"; GroupDescription
 [Files]
 Source: "bin\SetupPayload\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "Program\Instrukcja.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Pulpit Plus"; Filename: "{app}\Pulpit Plus.exe"; WorkingDir: "{app}"; Check: not WizardNoIcons

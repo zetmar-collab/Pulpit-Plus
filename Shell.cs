@@ -16,11 +16,15 @@ class Shell {
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
     [DllImport("comctl32.dll",ExactSpelling=true)]
     static extern IntPtr ImageList_GetIcon(IntPtr list,int index,uint style);
+    [DllImport("shell32.dll",ExactSpelling=true)] static extern int SHGetImageList(int size,ref Guid id,out IntPtr list);
     public static ImageSource Icon(string p) {
         // Request the base image only. SHGFI_ICON may include a broken shortcut overlay.
         const uint SHGFI_SYSICONINDEX=0x4000, ILD_TRANSPARENT=1;
         var list=SHGetFileInfo(p,0,out var info,(uint)Marshal.SizeOf<Info>(),SHGFI_SYSICONINDEX);
         if(list==IntPtr.Zero||info.index<0)return null;
+        // Lista 48 px, żeby większe rozmiary ikon w panelu nie były rozmyte.
+        var id=new Guid("46EB5926-582E-4017-9FDF-E8998DAA0950");
+        if(SHGetImageList(2,ref id,out var large)==0&&large!=IntPtr.Zero)list=large;
         var icon=ImageList_GetIcon(list,info.index,ILD_TRANSPARENT);
         if(icon==IntPtr.Zero)return null;
         try {
